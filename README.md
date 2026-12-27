@@ -1,18 +1,35 @@
 # go-osr
 
-用 Go 直接读取 [py-osr](https://github.com/dontreadthisline/py-osr) 的路网提取包，按路网距离规划骑行和驾车路线。包名为 `wayrouter`，只用 Go 标准库。Python 提取器和原有路由服务可继续独立使用。
+用 Go 直接读取 [py-osr](https://github.com/dontreadthisline/py-osr) 的路网提取包，提供按时间成本规划的独立 HTTP 服务，以及按路网距离规划骑行和驾车路线的库。包名为 `wayrouter`，只用 Go 标准库。Python 提取器和原有路由服务可继续独立使用。
+
+## 独立 HTTP 服务
+
+将 `OSR_DATA` 设为完整的 py-osr 提取目录，在本模块运行 `go run ./cmd/go-osr`。默认监听 `localhost:8401`，可用 `-listen` 和 `-data` 指定地址和数据目录。进程只读路网，用 Go 在本地完成匹配、搜索与 GeoJSON 输出。现有 Python 服务和前端代理配置可以保持原样。
+
+```sh
+curl -fsS http://localhost:8401/api/health
+curl -fsS http://localhost:8401/api/route -H 'Content-Type: application/json' -d '{
+  "start":{"lat":40.066612,"lng":116.412684},
+  "destination":{"lat":40.0675,"lng":116.4175},
+  "profile":"car","direction":"forward","routing":"dijkstra","max":86400,"uturn":false
+}'
+```
+
+示例在实测路网上返回 541 米、34 秒、6 段折线，首条有名道路为太平庄中街。步行、轮椅、骑行和驾车共用一个进程。详见[接口、限制、Python 差异及半核实测](benchmark/api/README.md)。
+
+## 距离路由库
 
 **选型建议**　先用 A* 做精确查询。北京长距离组中，A* 骑行和驾车的墙钟 p50 分别为 0.537 和 0.465 ms。若重复查询集中在固定区域，可试 ALT。四个地标使该组平均展开数下降约 35% 和 36%，骑行 p50 仍略高于 A*。需要缩短中位延时且能接受绕行时可试加权 A*。本次最大绕行为 61.58 m（2.513%），理论上界为 25%。[分组结果与限制](benchmark/README.md) · [原始样本](benchmark/results/)
 
-## 输入和范围
+### 库的输入和范围
 
 - 使用 Linux 小端 64 位环境、Go 1.22 或以上。准备 py-osr 的完整提取目录，包含 `manifest.json` 和 C 序 NPY v1 数组。可在 py-osr 项目中用 `uv run py-osr extract -i region.osm.pbf -o graph --shards 1` 生成自己的数据。真实回归与基准依赖覆盖北京的相同版本路网，身份信息见[预处理记录](benchmark/results/bike-preprocess.csv)。仓库不含路网原始数据。
 - `Open` 每个方式在进程启动时调用一次。它只读映射数组，并按可通行 way 的包围盒建立 0.05° 网格。映射随进程存活。请使用可信且索引一致的提取包，运行期间保持文件不变。加载器检查格式、数组长度和末端偏移，未逐项审计全部内部索引。
-- 输入为 WGS84 经度、纬度，分别在 250 m 内匹配最近的一条可用折线。只搜索这对匹配点之间的路线，匹配不通时不会轮换其他候选。沿折线对相邻点的大圆距离求和，单位为米，两端接入距离不计入。Python 的多候选匹配、按时间计价、速度与通行罚时、楼层和步行等功能均在本次范围外。
+- 输入为 WGS84 经度、纬度，分别在 250 m 内匹配最近的一条可用折线。只搜索这对匹配点之间的路线，匹配不通时不会轮换其他候选。沿折线对相邻点的大圆距离求和，单位为米，两端接入距离不计入。多候选匹配、按时间计价、楼层和步行由 HTTP 服务提供。
 - 按 `bike` 或 `car` 读取 way 与节点通行标志、方式专用单行标志及反向单行标志。禁止在同一 way 的同一位置立即折返，允许沿闭环回到同一路口。零长度自环不能重置来路。
 - **本次提取包没有 OSM 禁转关系**。可在 `Open` 传入 `[]wayrouter.Turn{{From: 12, Via: 34, To: 56}}` 这样的定向禁转，三个编号依次是包内来路、路口和去路的索引，示例数字仅说明格式。入口检查两条路是否经过该节点。规则限制换路，同一位置直行不受影响。未实现 via-way、时段限制或自动解析 OSM 关系。基准传入 nil，禁转由合成图验证。
 
-## 调用
+### 调用距离路由库
 
 在本模块下的子包中导入 `"wayrouter"`。以下示例在启动时打开提取目录，查询时复用同一实例。需要原始 way ID 与行进方向的折线时，对每个 `route.Legs` 元素调用 `router.Shape(leg)`。
 

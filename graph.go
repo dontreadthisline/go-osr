@@ -14,7 +14,7 @@ import (
 
 // The extract is immutable for the lifetime of the server. Only touched pages
 // of the national arrays need to be resident. The process owns these mappings.
-func array[T byte | uint32 | int64 | float32](dir, name, dtype string) ([]T, error) {
+func array[T byte | uint16 | uint32 | uint64 | int32 | int64 | float32](dir, name, dtype string) ([]T, error) {
 	f, err := os.Open(filepath.Join(dir, name+".npy"))
 	if err != nil {
 		return nil, err
@@ -34,9 +34,12 @@ func array[T byte | uint32 | int64 | float32](dir, name, dtype string) ([]T, err
 	var zero T
 	width := int(unsafe.Sizeof(zero))
 	offset := 10 + int(binary.LittleEndian.Uint16(b[8:10]))
-	if string(b[:8]) != "\x93NUMPY\x01\x00" || offset >= len(b) || offset%width != 0 || (len(b)-offset)%width != 0 ||
+	if string(b[:8]) != "\x93NUMPY\x01\x00" || offset > len(b) || offset%width != 0 || (len(b)-offset)%width != 0 ||
 		!strings.Contains(string(b[10:offset]), "'descr': '"+dtype+"'") || !strings.Contains(string(b[10:offset]), "'fortran_order': False") {
 		return nil, fmt.Errorf("%s: expected C-order NPY v1 %s", name, dtype)
+	}
+	if offset == len(b) {
+		return []T{}, nil
 	}
 	return unsafe.Slice((*T)(unsafe.Pointer(&b[offset])), (len(b)-offset)/width), nil
 }
@@ -53,6 +56,14 @@ type graph struct {
 }
 
 func load(dir, mode string) (*graph, error) {
+	g, err := loadRaw(dir, mode)
+	if err == nil {
+		g.indexWays()
+	}
+	return g, err
+}
+
+func loadRaw(dir, mode string) (*graph, error) {
 	if mode != "bike" && mode != "car" {
 		return nil, errors.New("invalid mode")
 	}
@@ -92,7 +103,6 @@ func load(dir, mode string) (*graph, error) {
 	if len(g.osm) != nw || len(g.way) != nw || len(g.node) != nn || len(g.oneway) != nw {
 		return nil, errors.New("inconsistent access flags")
 	}
-	g.indexWays()
 	return &g, nil
 }
 
@@ -125,11 +135,12 @@ const snapRadius = 250.0
 // floor for both ends so candidates on tile boundaries are never lost.
 type cell struct{ x, y int }
 
-func tile(x float64) int { return int(math.Floor(x * 20)) }
-func (g *graph) indexWays() {
+func tile(x float64) int    { return int(math.Floor(x * 20)) }
+func (g *graph) indexWays() { g.indexGrid(false) }
+func (g *graph) indexGrid(all bool) {
 	g.nearby = make(map[cell][]uint32)
 	for i, ok := range g.way {
-		if ok == 0 {
+		if !all && ok == 0 {
 			continue
 		}
 		box := g.boxes[4*i : 4*i+4]
@@ -144,13 +155,25 @@ func (g *graph) indexWays() {
 
 func (g *graph) snap(o Point) (match, bool) {
 	best := match{way: -1, offset: snapRadius}
+	g.projections(o, snapRadius, func(m match) {
+		if m.offset < best.offset || m.offset == best.offset && m.way < best.way {
+			best = m
+		}
+	})
+	return best, best.way >= 0
+}
+
+// Report the closest accessible projection on each intersecting way.
+// A way crossing several cells may be reported more than once.
+func (g *graph) projections(o Point, radius float64, emit func(match)) {
 	k := math.Cos(o[1] * rad)
-	dx, dy := snapRadius/(meters*k), snapRadius/meters
+	dx, dy := radius/(meters*k), radius/meters
 	check := func(w int) {
 		b := g.boxes[4*w : 4*w+4]
 		if float64(b[0]) > o[0]+dx || float64(b[2]) < o[0]-dx || float64(b[1]) > o[1]+dy || float64(b[3]) < o[1]-dy || g.way[w] == 0 {
 			return
 		}
+		best := match{way: -1, offset: radius}
 		for j := int(g.polyPtr[w]); j+1 < int(g.polyPtr[w+1]); j++ {
 			p, q := g.at(j), g.at(j+1)
 			x, y := (q[0]-p[0])*k, q[1]-p[1]
@@ -162,17 +185,20 @@ func (g *graph) snap(o Point) (match, bool) {
 				continue
 			}
 			s := p.mix(q, t)
-			if d := length(o, s); d < best.offset || (d == best.offset && w < best.way) {
+			if d := length(o, s); d < best.offset {
 				best = match{w, j, s, d, t}
 			}
 		}
+		if best.way >= 0 {
+			emit(best)
+		}
 	}
-	if g.nearby == nil || math.Abs(o[1]) >= 89.9 {
+	if g.nearby == nil {
 		for w := range g.way {
 			check(w)
 		}
 	} else {
-		for x := tile(o[0] - dx); x <= tile(o[0]+dx); x++ {
+		for x := tile(max(-180., o[0]-dx)); x <= tile(min(180., o[0]+dx)); x++ {
 			for y := tile(o[1] - dy); y <= tile(o[1]+dy); y++ {
 				for _, w := range g.nearby[cell{x, y}] {
 					check(int(w))
@@ -180,7 +206,6 @@ func (g *graph) snap(o Point) (match, bool) {
 			}
 		}
 	}
-	return best, best.way >= 0
 }
 
 // occurrence translates a junction adjacency entry into a global shape index.
