@@ -1,0 +1,25 @@
+city,km,azimuth,algorithm,cap,status,meters,expanded
+Beijing,6.0,195,astar,150000,expansion limit reached,0.000000,150000
+Beijing,6.0,195,dijkstra,500000,expansion limit reached,0.000000,500000
+Shanghai,2.0,60,astar,150000,expansion limit reached,0.000000,150000
+Shanghai,2.0,60,dijkstra,500000,expansion limit reached,0.000000,500000
+Shanghai,6.0,150,astar,150000,ok,30603.224215,75862
+Shanghai,6.0,150,dijkstra,500000,ok,30603.224215,195145
+Shanghai,6.0,195,astar,150000,ok,34194.384634,95438
+Shanghai,6.0,195,dijkstra,500000,ok,34194.384634,228686
+Shanghai,12.0,105,astar,150000,ok,25852.786570,37378
+Shanghai,12.0,105,dijkstra,500000,ok,25852.786570,151271
+Shanghai,12.0,150,astar,150000,ok,35406.807793,86051
+Shanghai,12.0,150,dijkstra,500000,ok,35406.807793,240335
+Shanghai,12.0,330,astar,150000,expansion limit reached,0.000000,150000
+Shanghai,12.0,330,dijkstra,500000,expansion limit reached,0.000000,500000
+Shenzhen,6.0,105,astar,150000,expansion limit reached,0.000000,150000
+Shenzhen,6.0,105,dijkstra,500000,expansion limit reached,0.000000,500000
+Shenzhen,6.0,150,astar,150000,expansion limit reached,0.000000,150000
+Shenzhen,6.0,150,dijkstra,500000,expansion limit reached,0.000000,500000
+Shenzhen,6.0,285,astar,150000,expansion limit reached,0.000000,150000
+Shenzhen,6.0,285,dijkstra,500000,expansion limit reached,0.000000,500000
+Shenzhen,12.0,105,astar,150000,expansion limit reached,0.000000,150000
+Shenzhen,12.0,105,dijkstra,500000,expansion limit reached,0.000000,500000
+Shenzhen,12.0,195,astar,150000,expansion limit reached,0.000000,150000
+Shenzhen,12.0,195,dijkstra,500000,expansion limit reached,0.000000,500000
