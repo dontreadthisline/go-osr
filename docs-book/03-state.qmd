@@ -1,0 +1,86 @@
+# 端点投影与状态支配
+
+起点和终点都在同一条路上，中间一段却绕过山坡。另一条单行道连接坡脚的两个路口。若搜索在首次见到原路时就把整条 way 标成已访问，车辆离开后便无法从第二个入口回来。先确定端点落在折线的哪一段，再判断哪些访问可以合并。
+
+## 把坐标投到线段上
+
+对查询点 $o$ 和候选线段 $p,q$，以查询纬度 $\varphi_o$ 的余弦缩放经度差，令 $D=\operatorname{diag}(\cos\varphi_o,1)$，其中余弦参数用弧度。两轴坐标差均用度。置 $u=D(q-p)$、$v=D(o-p)$。最小化 $\|v-tu\|^2$ 得到
+
+$$
+\begin{aligned}
+t&=\min(1,\max(0,\langle v,u\rangle/\langle u,u\rangle)),\\
+s&=p+t(q-p).
+\end{aligned}
+$$
+
+[projections](https://github.com/dontreadthisline/go-osr/blob/main/internal/routing/graph.go) 跳过零长段，投影恰落在禁行节点时也跳过。若 $p=(0,0)$、$q=(0.002,0)$、$o=(0.0005,0.0001)$，则 $t=0.25$，垂距约 11.12 米。设 $p$ 是第 $j$ 个几何点，位置记为 $j+0.25$。这个数只表示插值位置，不能拿下标差当米数。
+
+网格先查以 $o$ 为中心的矩形，纬向半宽为 $r/M$ 度，经向再除以 $\cos\varphi_o$。精查用球面距离测 $o$ 到 $s$。距离库取严格小于 250 米的最近投影，同距取较小内部 way 号，若无法连通也不重选。投影本身采用局部平面近似，经度检索在 ±180° 截断。跨日期变更线、极区和超长线段需要另行验证。
+
+## 同一条道路的两个入口
+
+下图复现 [TestWayLabels](https://github.com/dontreadthisline/go-osr/blob/main/internal/routing/search_test.go)。这里刻意放大到度级，以便从赤道弧长手算。way 0 依次通过 $(0,0), A=(1,0), P=(2,2), B=(3,0), (4,0)$，way 1 从 A 直达 B。两路均只许沿下标增加方向走。S 和 T 在 way 0 的位置分别为 0.5 和 3.5。
+
+```{=html}
+<figure class="plate" id="detour">
+<svg viewBox="0 0 440 220" role="img" aria-label="从 S 经 A 和 B 抵达 T，可以沿弯道经过 P 或改走单向直路。下方可切换 A 处禁转">
+<path d="M12 158H428" stroke="#b7ab8a" stroke-dasharray="4 4"/>
+<path d="M55 158H110M330 158H385" stroke="#2f6b52" stroke-width="5"/>
+<path id="hill" d="M110 158L220 22L330 158" stroke="#b7ab8a" stroke-width="4" fill="none"/>
+<path id="flat" d="M110 158H330" stroke="#2f6b52" stroke-width="5"/>
+<g stroke="#2f2a1d" fill="none" stroke-width="2"><path d="M213 150L224 158L213 166M150 94L165 90L165 105M261 91L276 95L276 80"/></g>
+<g fill="#f7f2e6" stroke="#2f2a1d" stroke-width="2"><circle cx="110" cy="158" r="6"/><circle cx="330" cy="158" r="6"/></g>
+<g fill="#a63a2a"><circle cx="55" cy="158" r="5"/><circle cx="385" cy="158" r="5"/></g>
+<g text-anchor="middle"><text x="55" y="144">S</text><text x="385" y="144">T</text><text x="110" y="187">A · 1</text><text x="330" y="187">B · 3</text><text x="220" y="143">way 1</text><text x="220" y="85">way 0</text><text x="246" y="25">P</text></g>
+</svg>
+<label><input type="checkbox" id="ban">在 A 禁止从 way 0 转入 way 1</label>
+<output id="trip" for="ban">0 → 1 → 0 · 333.585 km</output>
+<figcaption><b>图 3.1</b>绿线为所选路径，A、B 后的数字为在 way 0 上的全局下标。切换禁转可对照两条路线的球面长度。</figcaption>
+</figure>
+<script>
+{
+  const ban = document.getElementById("ban");
+  function showPath() {
+    const r = Math.PI / 180;
+    const arc = 2 * Math.asin(Math.sqrt(Math.sin(r)**2 + Math.cos(2*r)*Math.sin(r/2)**2));
+    const km = 6371.0088 * (r + 2 * (ban.checked ? arc : r));
+    document.getElementById("hill").setAttribute("stroke",ban.checked ? "#2f6b52" : "#b7ab8a");
+    document.getElementById("flat").setAttribute("stroke",ban.checked ? "#b7ab8a" : "#2f6b52");
+    document.getElementById("trip").value = (ban.checked ? "0 → 0 → 0" : "0 → 1 → 0") + " · " + km.toFixed(3) + " km";
+  }
+  ban.addEventListener("change",showPath);
+  showPath();
+}
+</script>
+```
+
+正常路径的三段分别为 $0.5M,2M,0.5M$，合计 333,585.24 米。禁止 `Turn{From:0, Via:0, To:1}` 后，A 到 B 须经 P，两斜边合计约 497,259.32 米，全程 608,454.40 米。这里 `Via` 取 A 的节点号 0，图中数字 1 是它在折线上的位置。若只交换起终点，两条单行路都无法反走。把两条路的 `Reverse` 也置位，反向短路才恢复。
+
+## 哪些前缀可以丢弃
+
+把搜索前缀 $p$ 的累计距离记为 $g_p$。若另一前缀 $q$ 可走的每个后缀也能接在 $p$ 后，且接上后总成本都不更高，就称 $p$ 支配 $q$。代码在状态相同且 $g_p\le g_q$ 时判定支配成立。有相同的合法后缀和后续代价时，两边加上同一个后缀长度即可证明。
+
+[距离搜索](https://github.com/dontreadthisline/go-osr/blob/main/internal/routing/search.go)的状态是 `label{way, at, dir}`，其中 `at` 为到达时的全局几何下标，`dir` 为物理行进方向。根的方向为 0，非路口端点用 $-1$ 标记。上图的记录说明压缩键的风险。
+
+|到达点|状态|前缀长度|
+|:--|:--|--:|
+|A，来自 S|$(0,1,+1)$|$0.5M$|
+|B，走直路|$(1,6,+1)$|$2.5M$|
+|B，经 P|$(0,3,+1)$|约 $4.972M$|
+
+只记 way 会把 A 和经 P 的 B 合并。禁止转入直路时，B 的记录会因更贵而被丢掉。只记节点也不够，假设再加一条从 B 出发的支路，禁止从 way 1 转入。便宜的直路到达无法替代经 P 的到达。反之，两条前缀若均以 $(1,6,+1)$ 到达，代价分别为 280 和 300 千米，后者可以删除。
+
+方向还决定立即折返是否合法。令 A 右侧变成双向路，在同一出现位置以 $+1$ 到达可以沿 $+1$ 继续，以 $-1$ 到达再走 $+1$ 就会折返。即使前者花 12 米、后者只花 10 米，后者仍不能支配前者。闭环的首尾即便共享节点，也保留不同的出现位置。
+
+## 展开的原子操作
+
+```text
+从当前路口枚举每个 (way, 位置) 与两个物理方向
+    检查方式、单行方向和来路到去路的转向
+    沿折线前进，累计形状点之间的大圆距离
+    若先遇到目标投影，提交整条路线
+    若先遇到禁行节点，丢弃该分支
+    到下一路口才生成新的到达状态
+```
+
+只允许换路后真正走出一段，排除回到原节点的零长自环。否则可经零代价换路清除禁转上下文。`Open` 可注入单节点定向禁转，会检查来路和去路均经过该节点。样本没有 OSM 禁转关系，跨多条 way 的连续限制和时段规则也没有编码进这个状态。扩展到这些规则时，要重新证明相同状态足以代表未来。

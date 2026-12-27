@@ -1,0 +1,51 @@
+# 路径重建与几何校验
+
+第一讲的路口 1、2 都在赤道上。若客户端只连接这两个路口，会画出约 222.39 米的直线，遗漏弯路顶点。路线总长即使仍写着 649 米，显示出来的道路也已偏离原始几何。要保证输出能复核，搜索阶段就必须留下每段的道路编号、位置和方向信息。
+
+## 从前驱恢复正向路段
+
+距离搜索的每条 `trace` 保存到达标签、累计代价、优先级、前驱及 `Leg`。发现更短前缀时替换最优表指针，已引用的旧记录保持不变。这样先前保存的完整路线不会因某个中间状态后来被改写而断裂。
+
+```{=html}
+<figure class="plate">
+<svg viewBox="0 0 448 199" role="img" aria-label="在 B 会合，从 B 回溯到 S 的左链需反转段序，右链由 B 指向 T 可以直接追加">
+<g text-anchor="middle"><text x="134" y="22" fill="#35567f">左链 · 追溯前驱</text><text x="361" y="22" fill="#7e2b1f">右链 · 前驱</text></g>
+<g fill="none" stroke-width="2"><path stroke="#35567f" d="M281 52H168l9-5m-9 5 9 5M149 52H36l9-5m-9 5 9 5"/><path stroke="#a63a2a" d="M300 52H412l-9-5m9 5-9 5"/>
+<path stroke="#2f6b52" d="M36 133H149l-9-5m9 5-9 5M168 133H281l-9-5m9 5-9 5M300 133H412l-9-5m9 5-9 5"/></g>
+<g fill="#f7f2e6" stroke="#2f2a1d" stroke-width="2"><circle cx="26" cy="52" r="6"/><circle cx="158" cy="52" r="6"/><circle cx="290" cy="52" r="6"/><circle cx="422" cy="52" r="6"/></g>
+<g text-anchor="middle"><text x="26" y="100">S</text><text x="158" y="100">A</text><text x="290" y="100">B</text><text x="422" y="100">T</text>
+<text x="92" y="165">0.5 → 1</text><text x="224" y="165">5 → 6</text><text x="356" y="165">3 → 3.5</text>
+<text x="224" y="193" fill="#234f3c">输出段序 · way 0 → 1 → 0</text></g>
+</svg>
+<figcaption><b>图 6.1</b>以第三讲的短路为例，假设在 B 拼接。上排是指针方向，下排是车辆方向。B 在两条折线上的下标分别为 6 和 3。</figcaption>
+</figure>
+```
+
+从左侧会合记录沿 `prev` 收集到根，再把这批路段逆序。右侧扩展时已交换 `From` 与 `To`，从会合点追到终点正好得到正向段序，直接追加。单侧直接命中投影时另一侧为空。起终投影重合或对应同一个路口时，距离库返回零长空路线。
+
+[Shape](https://github.com/dontreadthisline/go-osr/blob/main/internal/routing/router.go) 输出原始 OSM way ID 和坐标。对正向区间，先插值起点，再从 $\lfloor From\rfloor+1$ 逐点走到终点之前，最后插值终点。反向则从 $\lceil From\rceil-1$ 递减。例如从 4.0 走到 2.25，依次取 4、3、2.25，末点为第 2、3 点按 0.75 与 0.25 加权。若直接对整数端点排序，会反转行进方向。
+
+## 用原始几何复核搜索结果
+
+[valid](https://github.com/dontreadthisline/go-osr/blob/main/internal/routing/router.go) 独立重走距离路线。它先检查每个区间确在该 way 内、方向合法，再核对上一段终点和本段起点的节点号，以及两段在该处是否允许连接。第一段可从给定的非路口投影出发，后续换路必须在路口发生。
+
+若路段内部出现另一个路口，校验失败。否则一条被合并的长段可能掩盖中途禁行。校验还拒绝零长同节点自环，重新累加所有折点间的球面距离，并要求
+
+$$
+\begin{aligned}
+|\widehat{\ell_i}-\ell_i|&<10^{-5}\ {\rm m},\\
+\left|\sum_i\widehat{\ell_i}-L\right|&<10^{-4}\ {\rm m}.
+\end{aligned}
+$$
+
+这里 $\widehat{\ell_i}$ 是重算值，$\ell_i$ 是记录值，$L$ 是搜索总长。这些阈值控制内部浮点一致性，不代表地图的测绘精度。[闭环测试](https://github.com/dontreadthisline/go-osr/blob/main/internal/routing/oracle_test.go)主动把首段加长 1 米，确认校验会拒绝。若总共有 $m$ 段，输出含 $p$ 个折点，回溯和重走的时间为 $O(m+p)$。
+
+## HTTP 输出的额外信息
+
+时间搜索沿 `step.prev` 取回主路段，根记录指出选中的起点接入段。主路段把路口项转换成几何下标再调用 `Shape`。首末两段另由 `addLink` 生成，保留原始查询点和投影点，终点段反转为出路口方向。接入段的 `osm_way_id` 为 0，普通路段才写实际 ID。第一讲的三段 ID 因而是 `[0,22,0]`。极短直连也使用 0。
+
+[导航属性](https://github.com/dontreadthisline/go-osr/blob/main/internal/routing/navigation.go)要回答两个问题。车辆进出这段路时朝哪个方向？在入口还有哪些可选分支？计算朝向时排除路外接线，从端点扫描，忽略距离小于 0.1 米的点，取第一个距端点至少 12 米的点，若不足则用最后一个有效点。按北为零、顺时针为正，以局部经纬差计算方位。末端从后向前找点，计算角度时仍按车辆方向。
+
+枚举相邻道路时以全局位置和方向识别分支，排除已选出口和来路的返回方向，再检查通行和楼层。仅有 way ID 无法区分自交处的几个出口。环岛、道路类型、编号和方向性目的地标志需要额外的[导航文件](https://github.com/dontreadthisline/go-osr/blob/main/NAVIGATION.md)。加载时检验有序 OSM ID 列和编码列的摘要以及行号范围。未加载时仍有几何朝向，不能从空标记推断道路一定没有环岛。
+
+构造完整的 GeoJSON 需要同时持有折线、备选分支和响应对象。即使堆已停止增长，内存仍可能随输出扩大。下一讲据此确定并发名额应在什么时候归还。

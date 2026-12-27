@@ -1,0 +1,42 @@
+---
+toc: false
+---
+
+# 封面 {.unnumbered}
+
+```{=html}
+<div class="front">
+<div class="overline">GO-OSR · SYSTEM DESIGN · 八讲</div>
+<div class="bookname">路网路径搜索</div>
+<div class="subtitle">距离最短路与时间成本路由</div>
+<svg viewBox="0 0 440 215" role="img" aria-label="同一起终点间穿过支路的短路线与经过快速路的低耗时路线，示意图">
+<defs><pattern id="streets" width="58" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)"><path d="M0 40V0H58" stroke="#c9bd9c" stroke-width="2" fill="none"/></pattern></defs>
+<path d="M22 50L352 5L423 153L86 201Z" fill="url(#streets)"/>
+<g fill="none" stroke-linejoin="round">
+<path d="M50 136L107 124L99 85L212 61L220 100L390 64" stroke="#2f6b52" stroke-width="4"/>
+<path d="M50 136L65 183Q68 196 86 192L376 131Q405 124 396 91L390 64" stroke="#a63a2a" stroke-width="4"/>
+<path d="M182 9L222 207M287 7L325 198" stroke="#35567f" stroke-width="1.5" stroke-dasharray="4 5"/>
+</g>
+<g fill="#f7f2e6" stroke="#2f2a1d" stroke-width="2"><circle cx="50" cy="136" r="6"/><circle cx="390" cy="64" r="6"/></g>
+<text x="26" y="124">起</text><text x="399" y="55">终</text>
+<text x="84" y="56" fill="#234f3c">距离 · m</text><text x="267" y="187" fill="#7e2b1f">成本 · s</text>
+</svg>
+</div>
+```
+
+一辆车从两条支路之间驶过。调度系统要核算沿路里程，导航客户端要显示通行时间和逐段折线。两者使用同一份地图，能否直接复用搜索结果？从一条只有三个路段的测试路线出发，逐项检查匹配位置、允许的转向和每段的计价方式。
+
+```{=html}
+<nav class="syllabus" aria-label="八讲大纲">
+<a href="01-contract.html"><span>01</span>两种查询的输入与输出<small>同一组坐标为何得到两种里程？</small></a>
+<a href="02-columns.html"><span>02</span>列式路网与空间索引<small>从一个路口如何找到折线上的所有出口？</small></a>
+<a href="03-state.html"><span>03</span>端点投影与状态支配<small>离开一条路后，何时应当再次进入？</small></a>
+<a href="04-search.html"><span>04</span>距离下界与搜索终止<small>五种算法各凭什么停止展开？</small></a>
+<a href="05-travel.html"><span>05</span>多候选时间成本搜索<small>怎样处理主辅路、掉头和楼层？</small></a>
+<a href="06-geometry.html"><span>06</span>路径重建与几何校验<small>如何恢复中间形状点和行进方向？</small></a>
+<a href="07-service.html"><span>07</span>请求生命周期与资源上限<small>一次失败能否说明两点不通？</small></a>
+<a href="08-evaluation.html"><span>08</span>三城实验与接口回放<small>哪些查询进入了延时分位数？</small></a>
+</nav>
+```
+
+[阅读第一讲](01-contract.qmd)　·　[项目源码](https://github.com/dontreadthisline/go-osr)　·　[地图书架](https://dontreadthisline.github.io/map/)

@@ -1,0 +1,89 @@
+# 三城实验与接口回放
+
+若要求返回精确里程，是否值得在每座城市都建立地标表？先固定候选、方式和通行规则，再比较预处理开销、典型查询和慢查询。若要为地图接口设定超时，还需要另一组包含序列化、并发和失败响应的观测。
+
+## 从 192 组查询确定分母
+
+[三城实验](https://github.com/dontreadthisline/go-osr/blob/main/regions_test.go)分别以北京 $(116.42,39.93)$、上海 $(121.48,31.23)$、深圳 $(114.05,22.54)$ 为起点。在局部平面上取半径 0.5、2、6、12 千米，从北偏东 15° 起，每隔 45° 选一个终点。三城各 32 对，两种出行方式共 192 组。半径表示采样时的直线距离，实际沿路距离可以大得多。
+
+先跑最多展开 150,000 次的 Dijkstra。下表从[驾车](https://github.com/dontreadthisline/go-osr/blob/main/benchmark/cities/car.csv)和[骑行](https://github.com/dontreadthisline/go-osr/blob/main/benchmark/cities/bike.csv)原始行按城市、半径、方位分组。每格依次为**成功 / 未匹配 / 超限**，加起来均为 32。
+
+|城市|驾车|骑行|
+|:--|--:|--:|
+|北京|31 / 1 / 0|31 / 0 / 1|
+|上海|30 / 0 / 2|26 / 0 / 6|
+|深圳|21 / 6 / 5|22 / 5 / 5|
+|合计|82 / 7 / 7|79 / 5 / 12|
+
+未匹配的 12 组在目标附近没有找到合格投影。另 19 组只知道基线搜索超限。按记录到八位小数的坐标[驾车复查](https://github.com/dontreadthisline/go-osr/blob/main/benchmark/cities/car-cap.csv)与[骑行复查](https://github.com/dontreadthisline/go-osr/blob/main/benchmark/cities/bike-cap.csv)，A* 仍限 15 万，Dijkstra 提至 50 万。四个骑行样本两者都解出且距离一致，余下 15 个仍超限。失败行中的零米是占位值。复查是另一次实验，不补入原计时表。
+
+## 成功条件下的五种算法
+
+每组先预热一次，五种算法轮换先后，各记录五次，共 $(82+79)\times5\times5=4025$ 条成功计时。每个算法分别有 410 条驾车、395 条骑行记录。下表每格给出墙钟 p50 / p95，单位毫秒。p50 取中位数，p95 取升序第 $\lceil0.95n\rceil$ 项，例如驾车取第 390 项。
+
+|算法|驾车 ms|骑行 ms|
+|:--|--:|--:|
+|Dijkstra|3.640 / 61.290|3.014 / 56.987|
+|双向 Dijkstra|1.502 / 35.053|1.315 / 35.420|
+|A*|0.725 / 10.582|0.612 / 10.419|
+|ALT|0.380 / 14.510|0.339 / 13.371|
+|加权 A*|0.320 / 5.901|0.367 / 6.152|
+
+[测量区间](https://github.com/dontreadthisline/go-osr/blob/main/measure_test.go)覆盖 `SearchLimit` 的两端匹配、搜索、回溯与校验，不含开图、建地标、HTTP 和编码。Go 并行度为一，串行测量。墙钟包含调度和限速等待。这里复算仓库保存的历史数据，三城表仅有墙钟列，不能倒推出进程实际消耗的 CPU 时间。半核配额即整个服务组每 100 毫秒最多使用 50 毫秒 CPU，单设 `GOMAXPROCS=1` 只控制 Go 并行度。
+
+## 地标表在哪些查询中有效
+
+在距起点 3 千米的圆上每 45° 放一个种子，跳过无法接入的种子。截断半径 7.5 千米。三城按表中顺序，驾车使用 8、7、8 个地标，建表约 82、72、51 毫秒。骑行各 8 个，约 80、56、48 毫秒。下面对每组只保留第一遍的展开数，再按半径取驾车中位数。
+
+```{=html}
+<figure class="plate">
+<svg viewBox="0 0 460 280" role="img" aria-label="驾车展开中位数对数坐标。半公里 A 星与 ALT 为 66.5 和 35.5，二公里 640 和 197.5，六公里 5112.5 和 3666.5，十二公里均为 10614">
+<g stroke="#d9cfb2"><path d="M75 40H434M75 100H434M75 160H434M75 220H434"/></g>
+<g text-anchor="end"><text x="65" y="46">10000</text><text x="65" y="106">1000</text><text x="65" y="166">100</text><text x="65" y="226">10</text></g>
+<g stroke="#a63a2a" fill="#a63a2a"><path d="M94 171L195 112L296 57.5L397 38.4" fill="none" stroke-width="2.5"/><circle cx="94" cy="171" r="5"/><circle cx="195" cy="112" r="5"/><circle cx="296" cy="57.5" r="5"/><circle cx="397" cy="38.4" r="6"/><circle cx="115" cy="15" r="4"/></g>
+<g stroke="#2f6b52" fill="#f7f2e6" stroke-width="2.5"><path d="M94 187L195 142L296 66L397 38.4" fill="none" stroke-dasharray="6 4"/><rect x="90" y="183" width="8" height="8"/><rect x="191" y="138" width="8" height="8"/><rect x="292" y="62" width="8" height="8"/><rect x="393" y="34.4" width="8" height="8"/><rect x="186" y="11" width="8" height="8"/></g>
+<text x="127" y="21">A*</text><text x="202" y="21">ALT</text><text x="311" y="21">10,614</text>
+<g text-anchor="middle"><text x="94" y="245">0.5</text><text x="195" y="245">2</text><text x="296" y="245">6</text><text x="397" y="245">12</text><text x="252" y="273">采样半径（km）</text></g>
+</svg>
+<figcaption><b>图 8.1</b>按四组半径等距排列，纵轴为有效展开次数的对数刻度。各组有效端点对数依次为 24、24、16、18。末组两点重合。</figcaption>
+</figure>
+```
+
+2 千米组的中位数由 640 降到 197.5，12 千米组两者同为 10,614。骑行 12 千米组也同为 14,048。截断表在远处可能同时返回半径值，差值为零，查询仍需付出查表成本。分组结果与这种机制相容。要把尾部延时差归因于查表，还需逐次记录地标下界超过球面下界的比例和配额等待时间。
+
+整个驾车成功集上，A* 与 ALT 的分配中位数分别为 264.6、124.7 KiB，按调用前后 Go `TotalAlloc` 差值计算。ALT 在两种方式上都降低了时间中位数，但 p95 更高。要求稳定的尾部延时时可先选 A*，对集中区域再以实际请求分布核算地标收益。每城只有一个起点，且深圳有较多组被基线筛去，表中数字不能外推为全市随机请求的延迟。
+
+## 容许误差与最大观测值
+
+三个精确变体与 Dijkstra 的差均在 0.0001 米内。加权 A* 的最大绕行率在北京 12 千米、105° 方向出现。驾车路线长 14,944.842451 米，多 1,183.826420 米。用全长减去增加的距离 $\Delta L$ 得到基线 $L_0$，再求相对偏差。
+
+$$
+\begin{aligned}
+L_0&=13761.016031\ {\rm m},\\
+\frac{\Delta L}{L_0}\times100\%&\approx8.603\%.
+\end{aligned}
+$$
+
+同方向骑行最大偏差为 8.052%。若合同允许的最坏误差为 10%，这批样本全部符合也不足以选用权重 1.25，第四讲证明的保证只到 25%。
+
+## 接口回放的独立证据
+
+[HTTP 回放](https://github.com/dontreadthisline/go-osr/blob/main/benchmark/api/README.md)使用含 8,663,953 条 way、12,138,237 个节点的提取包。首轮 30 个请求中，26 项通过所检字段的 Python 对照。北京 bj01 驾车为 541 米、34 秒、6 段，第一条有名道路为太平庄中街。其余四项差异分为两类。
+
+- bj03 骑行、驾车在 Go 返回 404，bj08 骑行从 4,370 米绕行至 5,321 米。对照实现的快速路径漏查中间道路的方式限制。先核对禁行 ID，再讨论里程差。
+- bj01 反向骑行均为 541 米、146 秒，主路 ID 顺序相同，但对照折线需要逐段翻转才能匹配。只验汇总读数无法发现这个问题。
+
+随后选 12 个请求，在 1 和 4 个客户端条件下各重复三轮。两组各含 30 条成功路线和 6 个预期 404。72 个响应均与各自首次 Go 响应逐字节相同。[原始记录](https://github.com/dontreadthisline/go-osr/blob/main/benchmark/api/results.csv)按最近秩复算的 p95 分别为 6.247 和 64.063 毫秒。这里从 HTTP 调用计到读完响应，客户端与服务共享半核。增加客户端也增加同一配额下的竞争，不能用两组 p95 的比值估算吞吐量。
+
+## 复算顺序
+
+从仓库根执行以下命令，无需真实提取包。前两条验证合成图和服务契约，最后一条核对每组的重复次数、距离界与计时分位数。
+
+```sh
+export GOMAXPROCS=1
+go test -p 1 -parallel 1 -count=1 -v ./internal/routing
+go test -p 1 -parallel 1 -count=1 -run '^Test(DistanceAPI|API)' .
+python3 benchmark/cities/report.py
+```
+
+重新采样时按[三城复现说明](https://github.com/dontreadthisline/go-osr/blob/main/benchmark/cities/README.md)指定提取包、新输出目录与方式，保持串行，先保存每组状态，再对成功查询排序。若目标是线上容量，还应保留拒绝率、超时率和响应大小，分别报告预热与冷启动。只有端点分布、费用定义和失败分母都相同，两次测量才适合直接比较。

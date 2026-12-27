@@ -1,0 +1,51 @@
+# 列式路网与空间索引
+
+车辆到达路口 2 时，要找到能驶入的道路。若逐条检查折线是否经过这个路口，代价与整个提取包的大小成正比。go-osr 在文件里保留两个相反方向的索引，按路口查道路，再按道路找几何。查询起点只有经纬度时，则要用另一套索引。
+
+## 映射的边界
+
+[列读取器](https://github.com/dontreadthisline/go-osr/blob/main/internal/network/array.go)面向小端 64 位 Linux。每列是一个 C 序 NPY v1 文件。它先以 `PROT_READ` 为保护参数、`MAP_SHARED` 为映射方式打开只读视图，再从第 8、9 字节读小端无符号头长 $h$。有效载荷起点是 $10+h$ 字节。若文件长 $B$、元素宽 $s$，则元素个数为
+
+$$
+N=\frac{B-10-h}{s}.
+$$
+
+起点不能越界，起点和剩余长度都必须按 $s$ 对齐。读取器查魔数、版本、类型和存储顺序，再用 `unsafe.Slice` 直接引用映射区。测试包的 `poly_ptr` 头长 118 字节，四个 int64 占 32 字节，文件总长 160 字节。按公式可以独立验算。
+
+关闭文件描述符后切片仍依赖映射，服务保留映射到进程结束。映射允许按需调页，建网格时仍会遍历包围盒。北京基础批的[驾车记录](https://github.com/dontreadthisline/go-osr/blob/main/benchmark/README.md)中，打开后 GC 堆为 70.71 MiB，打开阶段峰值 RSS 为 239.3 MiB。一个是回收后的堆，一个还含驻留映射页等开销，观测时刻也不同。
+
+[Load](https://github.com/dontreadthisline/go-osr/blob/main/internal/network/graph.go) 校验列的长度关系和末端指针。HTTP 的 [LoadExtract](https://github.com/dontreadthisline/go-osr/blob/main/internal/network/extract.go) 还核对清单版本、way 数、节点数和扩展列。头部检查没有完整解析 shape，末端相等也不能推出中间偏移单调。只打开可信且内部一致的提取包。更新时应准备新目录、启动新实例，旧实例退出前保留原文件。原地截断会使仍被引用的映射页失效。
+
+## 从路口查到折点
+
+沿用第一讲，内部 way 下标依次为 0、1、2，对外 OSM ID 为 11、22、33。下面把三个数组组放在同一张图里。每行从零开始编号，竖线表示一段半开区间的边界。
+
+```{=html}
+<figure class="plate">
+<svg viewBox="0 0 454 293" role="img" aria-label="七个几何点，六个道路路口项和六个路口邻接项。路口二的邻接项三指向道路一的第二个路口，即全局折点四">
+<g fill="#efe7d3"><rect x="128" y="33" width="308" height="34"/><rect x="128" y="122" width="264" height="34"/><rect x="128" y="211" width="264" height="62"/></g>
+<g fill="#d7e4da"><rect x="304" y="33" width="44" height="34"/><rect x="260" y="122" width="44" height="34"/><rect x="260" y="211" width="44" height="62"/></g>
+<g stroke="#b7ab8a" fill="none"><path d="M128 33H436V67H128ZM216 33V67M348 33V67M128 122H392V156H128ZM216 122V156M304 122V156M128 211H392V273H128ZM172 211V273M260 211V273M348 211V273"/></g>
+<g fill="#234f3c" text-anchor="middle"><text x="172" y="22">w=0</text><text x="282" y="22">w=1</text><text x="392" y="22">w=2</text></g>
+<text x="3" y="56">poly_node</text><text x="3" y="108">路口在 way 内的形状点偏移</text><text x="3" y="145">ShapeOffsets</text>
+<text x="3" y="198">路口 → 道路</text><text x="3" y="234">Ways</text><text x="3" y="261">Positions</text>
+<g text-anchor="middle"><text y="56" x="150 194 238 282 326 370 414">011·223</text><text y="145" x="150 194 238 282 326 370">010201</text><text y="234" x="150 194 238 282 326 370">001122</text><text y="261" x="150 194 238 282 326 370">010101</text><text x="150" y="198">0</text><text x="216" y="198">1</text><text x="304" y="198">2</text><text x="370" y="198">3</text></g>
+<path d="M282 210V158m-5 7 5-7 5 7M282 121L326 69m-10 3 10-3-1 10" fill="none" stroke="#a63a2a" stroke-width="2"/>
+</svg>
+<figcaption><b>图 2.1</b>按红箭头从下往上读。绿底标出一次查找命中的三个位置。几何行的点号代表无路口的形状点，实际编码是 uint32 的最大值。</figcaption>
+</figure>
+```
+
+1. `NodePtr = [0,1,3,5,6]`，所以路口 2 的邻接区间是 $[3,5)$。取 $j=3$，得到 `Ways[3]=1`、`Positions[3]=1`，即 way 1 的第二个路口。
+2. `WayPtr = [0,2,4,6]`，查路口项 $a=2+1=3$。`ShapeOffsets[3]=2`，因为弯路中间插了一个形状点。
+3. `PolyPtr = [0,2,5,7]`，全局几何下标 $k=2+2=4$。再查 $j=4$ 得到 way 2 的首点 $k=5$。两个位置对应同一节点，合法方向由各自的通行列决定。
+
+这就是 `Occurrence(j)` 的常数时间换算。枚举路口 $n$ 的代价为 $O(\deg n)$，这里度数按出现次数计。闭环起点与末点可以是同一个节点却占两项。HTTP 另存 `way_nodes_data` 和 `way_dist_data`，相邻路口项 $a,b$ 的距离下标为 `DistPtr[w] + min(a,b) - WayPtr[w]`。中间路段从第 2 项走到第 3 项，读取距离列第 1 项即 315 米。
+
+## 按坐标找候选道路
+
+网格的列和行分别取 $\lfloor20\lambda\rfloor$、$\lfloor20\varphi\rfloor$，经纬度用度。每条 way 的包围盒两端都向下取整，闭区间内每个格子都追加这条 way。横跨 $-0.01°$ 到 $0.05°$ 的线会进入第 $-1,0,1$ 列。若直接向零取整，就会漏掉负侧的格子。
+
+设 $W$ 是道路总数，$B_g$ 是所有道路覆盖的格子数之和。哈希表均摊常数访问下，建表时间 $O(W+B_g)$，引用空间 $O(B_g)$。查询扫 $C$ 个格、取出 $K$ 条引用，再精查共 $P$ 条线段，预计耗时 $O(C+K+P)$。一条斜向长路的大包围盒会同时放大 $K$ 和 $P$。同一条路可重复出现，公共投影器允许重复报告。
+
+距离库只索引本方式可走的 way。HTTP 给所有 way 建一次网格，骑行、驾车、步行和轮椅共享几何，在投影时各自过滤。步行可借用骑行道，轮椅再排除台阶。提取包里道路的编号顺序决定各列的对应关系，混用版本可能得到格式正确却走错路的结果。下一讲把候选折线变成搜索的起点。

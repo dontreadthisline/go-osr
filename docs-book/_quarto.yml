@@ -1,0 +1,35 @@
+project:
+  type: book
+  output-dir: book
+  resources: [resources]
+lang: zh
+book:
+  title: "路网路径搜索"
+  description: "go-osr 系统设计讲义。用同一份折线与路口索引，分别求解按距离计量的最短路和按时间成本排序的出行路线。"
+  page-navigation: true
+  sidebar:
+    title: "路网路径搜索"
+    style: floating
+    search: true
+  chapters:
+    - index.qmd
+    - 01-contract.qmd
+    - 02-columns.qmd
+    - 03-state.qmd
+    - 04-search.qmd
+    - 05-travel.qmd
+    - 06-geometry.qmd
+    - 07-service.qmd
+    - 08-evaluation.qmd
+format:
+  html:
+    theme: cosmo
+    css: resources/paper.css
+    toc: true
+    toc-title: 本讲目录
+    toc-depth: 2
+    number-depth: 2
+    code-copy: true
+    html-math-method:
+      method: katex
+      url: "resources/libs/katex/"

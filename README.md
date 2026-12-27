@@ -1,5 +1,7 @@
 # go-osr
 
+[系统设计讲义 · 路网路径搜索](https://dontreadthisline.github.io/go-osr/)　·　[讲义源码](docs-book/)
+
 用 Go 直接读取 [py-osr](https://github.com/dontreadthisline/py-osr) 的路网提取包，提供按时间成本规划的独立 HTTP 服务，以及按路网距离规划骑行和驾车路线的库。包名为 `wayrouter`，只用 Go 标准库。Python 提取器和原有路由服务可继续独立使用。
 
 ## 独立 HTTP 服务
@@ -128,3 +130,7 @@ printf '%s\n' "$OSR_OUT"
 ```
 
 只检查规模时可设置 `OSR_PROBE=1` 运行单次 `TestMeasure`，它只做预处理和 Dijkstra 探测。比较不同提取包时请重新核对路线和预期结果。
+
+## 构建讲义
+
+在仓库根目录运行 `./scripts/build-docs.sh`，需要 Quarto（工作流使用 1.11.10）和 Python 3.9 或更高版本。脚本校验封面、八讲、搜索目标、插图与本地 KaTeX 资源。静态站点输出到 `docs-book/book/`。推送到 main 后由 [Pages 工作流](.github/workflows/pages.yml)构建和部署，发布产物仅含静态书。

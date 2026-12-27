@@ -1,0 +1,55 @@
+# 请求生命周期与资源上限
+
+移动端同时请求导航路线和当前视野的路网，连续拖动地图又产生数次矩形查询。如果每次查询各自持有一份几何输出，内存峰值可能出现在搜索完成之后。go-osr 把准入放在控制器内，路线与图层共用名额，直到编码结束才释放。
+
+## 一次请求何时占用名额
+
+[启动层](https://github.com/dontreadthisline/go-osr/blob/main/bootstrap/app.go)装载提取包并建立共享视图，随后注册[精确路径](https://github.com/dontreadthisline/go-osr/blob/main/routes/web.go)。查询只读几何和通行列，堆、最优表、剩余预算和输出集合由每个请求单独持有。默认 `-concurrency 4`，`-expansions 250000`，二者都必须为正。
+
+```{=html}
+<figure class="plate">
+<svg viewBox="0 0 460 379" role="img" aria-label="客户端发起路线查询，控制器限长读入，申请共享名额，服务创建限时上下文，路由器查图，控制器编码后一并释放名额">
+<defs><marker id="point" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#35567f"/></marker></defs>
+<g text-anchor="middle"><text x="38" y="22">客户端</text><text x="159" y="22">控制器</text><text x="284" y="22">应用服务</text><text x="418" y="22">路由器</text></g>
+<path d="M38 32V357M159 32V357M284 32V357M418 32V357" stroke="#b7ab8a" stroke-dasharray="4 4"/>
+<rect x="151" y="121" width="16" height="210" fill="#d7e4da" stroke="#2f6b52"/>
+<g marker-end="url(#point)" fill="none" stroke="#35567f" stroke-width="1.5"><path d="M38 64H159"/><path d="M159 121H284"/><path d="M167 174H284"/><path d="M284 214H418"/><path d="M418 260H167"/><path d="M151 298H38"/><path d="M167 331H284"/></g>
+<g text-anchor="middle"><text x="98" y="55">POST</text><text x="220" y="110">申请名额</text><text x="223" y="163">参数与策略</text><text x="351" y="204">限时搜索</text><text x="290" y="249">重建后的要素集</text><text x="94" y="288">编码响应</text><text x="226" y="321">释放名额</text></g>
+<text x="177" y="65">限长读入、检查对象</text><text x="296" y="126" fill="#a63a2a">满额返回 503</text><text x="159" y="372" fill="#234f3c" text-anchor="middle">绿色区间占用一个名额</text>
+</svg>
+<figcaption><b>图 7.1</b>正常路线的调用时序。申请失败时直接结束。成功后即登记延迟释放，参数错误、搜索失败和成功编码都能归还名额。</figcaption>
+</figure>
+```
+
+[控制器](https://github.com/dontreadthisline/go-osr/blob/main/app/http/controllers/routing.go)先限长读入 64 KiB 请求体，检查 JSON 对象及特定字段是否显式为 null。然后非阻塞地向有缓冲通道写入一个空结构，再解码具体字段。容量满时立即拒绝，服务内部没有额外等待队列。因此过载时一个对象格式正确、坐标越界的请求也可能先收到 503。连接数、读请求体的并发数都不受这四个名额直接限制。
+
+假设四个名额已有三个用于路线，一个用于图层。第五个路线请求会失败，即使其中一条已在写响应。`GET /api/health` 只报告状态和 way、节点计数，仍可能正常返回。健康检查可确认进程已加载数据，不能证明搜索有余量。
+
+## 三类预算分别耗尽
+
+**成本。** 常规路线只接受总成本小于 `max` 的结果，默认 3600，合法整数范围 1 至 100000。第五讲的直连分支仍须通过参数验证。
+
+**展开。** 跳过堆中过期记录之后，下一次有效展开才检查剩余名额。所有起点共用同一笔预算。第 250,000 次已经找到解且能按界停止时可以成功，需要继续展开才报超限。展开上限没有计入投影扫描或构造响应的开销。
+
+**墙钟。** 应用服务为路线派生 20 秒的上下文，在尝试起点和堆循环中检查。取消是协作式的，投影、重建和写回不保证刚好在第 20 秒结束。独立服务器还设读头 5 秒、读请求 10 秒、写 35 秒、空闲 60 秒的超时。收到停机信号后给在途请求最多 25 秒。矩形查询另有数量上限，不走路线的 20 秒循环。
+
+## 按失败阶段处理
+
+|HTTP|触发条件与可采取的动作|
+|:--|:--|
+|400|方式、方向或算法不受支持。把 `routing=alt` 改为 `dijkstra`，或在距离库使用地标。|
+|404|未知路径，或合法路线请求未匹配、未连通、预算不足。先看 `detail` 和请求路径，再复核端点与成本。|
+|405|路径存在但方法错误。检查 `Allow`。|
+|413|请求体或矩形查询超量。缩小请求或拆分视野。|
+|422|坐标、字段类型、取值或矩形顺序错误。读取 `detail` 数组。|
+|503|`service busy` 表示未获名额，可退避。`expansion limit reached` 表示本次计算超限，原样重试通常无益。|
+|504|检测到超时或取消。客户端若已断开，未必能收到响应。|
+|500|路线内部错误。保留可复现输入和数据版本，核对几何与索引。|
+
+[矩形查询](https://github.com/dontreadthisline/go-osr/blob/main/internal/routing/bbox.go)以西、南、东、北四个度数为输入。`/api/levels`、`/api/graph`、`/api/platforms` 都用 POST，最多查 256 格、10 万条去重后的相交包围盒。图与站台还限制为 1 万个要素、10 万个原始折线点。包围盒相交可能多选，输出包含完整几何。道路图另外给出相邻路口间的连线，不能把两类要素重复计作里程。
+
+距离库不经 HTTP。使用 `errors.Is` 可以分别识别 `ErrCoordinate`、`ErrSnap`、`ErrAlgorithm`、`ErrLandmarks`、`ErrLimit`、`ErrUnreachable` 与 `ErrPath`。其中只有 `ErrUnreachable` 表示在给定匹配和通行模型下搜索无路。`Search` 和非正上限的 `SearchLimit` 均不设展开上限。
+
+## 如何验证资源归还
+
+[TestAPIConcurrency](https://github.com/dontreadthisline/go-osr/blob/main/api_test.go)用一个展开名额触发 503，再传已取消的上下文验证 504。随后占满两个并发名额，检查路线和楼层均为 503、健康检查仍为 200。释放后同时请求驾车和自定义步速路线，各重复八次，逐字节对照各自的基准响应。这里检验的是名额归还与请求隔离。评估繁忙时的等待和延迟还需要单独计时。
