@@ -1,4 +1,4 @@
-package wayrouter
+package routing
 
 import (
 	"math"
@@ -7,15 +7,15 @@ import (
 
 func levelCode(v float64) byte { return byte(math.RoundToEven((max(-8., min(7.5, v))+8)*4)) + 1 }
 
-func (n *network) elevatorLevels(node uint32) uint64 {
-	if n.nodeElevator[node] == 0 {
+func (n *Network) elevatorLevels(node uint32) uint64 {
+	if n.NodeElevator[node] == 0 {
 		return 0
 	}
-	if n.multi[node] == 0 {
-		return 1<<n.nodeFrom[node] | 1<<n.nodeTo[node]
+	if n.MultiLevel[node] == 0 {
+		return 1<<n.NodeFrom[node] | 1<<n.NodeTo[node]
 	}
-	if i, ok := slices.BinarySearch(n.elevNodes, node); ok {
-		return n.elevBits[i]
+	if i, ok := slices.BinarySearch(n.ElevNodes, node); ok {
+		return n.ElevBits[i]
 	}
 	return 0
 }
@@ -37,8 +37,8 @@ func (t *routeSearch) nextLevels(node uint32, w int, current byte, arriving bool
 	if arriving && covers(lift, current) {
 		return lift
 	}
-	a, b := t.from[w], t.to[w]
-	if t.steps[w] != 0 || t.ramp[w] != 0 {
+	a, b := t.FromLevel[w], t.ToLevel[w]
+	if t.Steps[w] != 0 || t.Ramp[w] != 0 {
 		switch {
 		case a == 0 && b == 0:
 			return 1
@@ -50,7 +50,7 @@ func (t *routeSearch) nextLevels(node uint32, w int, current byte, arriving bool
 			return 0
 		}
 	}
-	if t.elevator[w] != 0 && t.g.wayPtr[w] < t.g.wayPtr[w+1] && covers(t.elevatorLevels(t.wayNodes[t.g.wayPtr[w]]), current) {
+	if t.Elevator[w] != 0 && t.g.WayPtr[w] < t.g.WayPtr[w+1] && covers(t.elevatorLevels(t.WayNodes[t.g.WayPtr[w]]), current) {
 		return 1 << current
 	}
 	if current == 0 || a == 0 || a == current || covers(lift, a) && covers(lift, current) {

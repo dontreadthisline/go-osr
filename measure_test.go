@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"wayrouter/internal/routing"
 )
 
 const warmups = 2
@@ -51,7 +53,7 @@ func readTrips(t *testing.T) []trip {
 			check(t, err)
 		}
 		tr := trip{row[0], row[1], Point{v[0], v[1]}, Point{v[2], v[3]}}
-		d := length(tr.a, tr.b)
+		d := routing.Distance(tr.a, tr.b)
 		band := "short"
 		if d >= 3000 {
 			band = "long"
@@ -178,11 +180,8 @@ func TestMeasure(t *testing.T) {
 		runtime.GC()
 		var indexed runtime.MemStats
 		runtime.ReadMemStats(&indexed)
-		entries := 0
-		for _, l := range r.g.landmarks {
-			entries += len(l.dist)
-		}
-		landmarkStats = fmt.Sprintf("%s,%d,%d,%d,%.3f,%.3f,%d,%d", mode, len(r.g.landmarks), benchmarkRadius, entries, float64(wall)/1e6, float64(endCPU-beginCPU)/1e3, indexed.HeapAlloc, rss)
+		stats := routing.Stats(r)
+		landmarkStats = fmt.Sprintf("%s,%d,%d,%d,%.3f,%.3f,%d,%d", mode, stats.Landmarks, benchmarkRadius, stats.Entries, float64(wall)/1e6, float64(endCPU-beginCPU)/1e3, indexed.HeapAlloc, rss)
 		t.Log("landmarks", landmarkStats)
 	}
 	baseline := make([]Route, len(trips))
@@ -253,6 +252,7 @@ func TestMeasure(t *testing.T) {
 	_, err = io.Copy(h, manifest)
 	check(t, err)
 	fmt.Fprintln(meta, "mode,go,arch,ways,nodes,manifest_sha256,open_wall_ms,open_cpu_ms,heap_after_gc_bytes,open_peak_rss_kib,total_peak_rss_kib,warmups,runs,expansion_cap")
-	_, err = fmt.Fprintf(meta, "%s,%s,%s,%d,%d,%x,%.3f,%.3f,%d,%d,%d,%d,%d,%d\n", mode, runtime.Version(), runtime.GOARCH, len(r.g.way), len(r.g.node), h.Sum(nil), float64(elapsed)/1e6, float64(stop-cpu)/1e3, m.HeapAlloc, peak, totalPeak, warmups, samples, expansionCap)
+	stats := routing.Stats(r)
+	_, err = fmt.Fprintf(meta, "%s,%s,%s,%d,%d,%x,%.3f,%.3f,%d,%d,%d,%d,%d,%d\n", mode, runtime.Version(), runtime.GOARCH, stats.Ways, stats.Nodes, h.Sum(nil), float64(elapsed)/1e6, float64(stop-cpu)/1e3, m.HeapAlloc, peak, totalPeak, warmups, samples, expansionCap)
 	check(t, err)
 }

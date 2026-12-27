@@ -1,4 +1,4 @@
-package wayrouter
+package routing
 
 import (
 	"container/heap"
@@ -38,7 +38,7 @@ func (g *graph) neighbors(m match) []access {
 	var result []access
 	for _, d := range []int{1, -1} {
 		if leg, k, ok := g.walk(m.way, m.pos(), m.p, d, match{way: -1}); ok {
-			result = append(result, access{g.nodes[k], leg.Meters})
+			result = append(result, access{g.Nodes[k], leg.Meters})
 		}
 	}
 	return result
@@ -60,9 +60,9 @@ func (g *graph) buildLandmark(root uint32, radius float64) landmark {
 		if x.cost != l.dist[x.node] {
 			continue
 		}
-		for j := g.nodePtr[x.node]; j < g.nodePtr[x.node+1]; j++ {
-			w, k := g.occurrence(j)
-			if g.way[w] == 0 {
+		for j := g.NodePtr[x.node]; j < g.NodePtr[x.node+1]; j++ {
+			w, k := g.Occurrence(j)
+			if g.WayAccess[w] == 0 {
 				continue
 			}
 			for _, d := range []int{1, -1} {
@@ -70,7 +70,7 @@ func (g *graph) buildLandmark(root uint32, radius float64) landmark {
 				if !ok {
 					continue
 				}
-				n, c := g.nodes[end], x.cost+leg.Meters
+				n, c := g.Nodes[end], x.cost+leg.Meters
 				if c < l.distance(n) {
 					l.dist[n] = c
 					heap.Push(&q, access{n, c})
@@ -91,7 +91,7 @@ func (r *Router) WithLandmarks(seeds []Point, radius float64) (*Router, error) {
 	g.landmarks = nil
 	seen := map[uint32]bool{}
 	for i, p := range seeds {
-		if !p.valid() {
+		if !ValidPoint(p) {
 			return nil, ErrCoordinate
 		}
 		m, ok := g.snap(p)
@@ -130,9 +130,9 @@ func (g *graph) landmarkTarget(goal match) []float64 {
 }
 
 func (g *graph) lowerBound(at int, goal Point, target []float64) float64 {
-	h := length(g.at(at), goal)
+	h := Distance(g.at(at), goal)
 	for i, v := range target {
-		h = max(h, math.Abs(g.landmarks[i].distance(g.nodes[at])-v))
+		h = max(h, math.Abs(g.landmarks[i].distance(g.Nodes[at])-v))
 	}
 	return h
 }

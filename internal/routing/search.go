@@ -1,4 +1,4 @@
-package wayrouter
+package routing
 
 import (
 	"container/heap"
@@ -65,12 +65,12 @@ func (q *queue) Push(x any)        { *q = append(*q, x.(*trace)) }
 func (q *queue) Pop() any          { n := len(*q) - 1; x := (*q)[n]; (*q)[n] = nil; *q = (*q)[:n]; return x }
 
 func (g *graph) allowed(w, d int) bool {
-	return g.way[w] != 0 && (g.oneway[w] == 0 || (d < 0) == (g.reverse[w] != 0))
+	return g.WayAccess[w] != 0 && (g.OneWay[w] == 0 || (d < 0) == (g.Reverse[w] != 0))
 }
 func (m match) pos() float64 { return float64(m.seg) + m.t }
 func (g *graph) endpoint(m match) label {
 	at := -1
-	if (m.t == 0 || m.t == 1) && g.nodes[int(m.pos())] != none {
+	if (m.t == 0 || m.t == 1) && g.Nodes[int(m.pos())] != none {
 		at = int(m.pos())
 	}
 	return label{m.way, at, 0}
@@ -93,17 +93,17 @@ func (g *graph) walk(w int, start float64, p Point, step int, goal match) (Leg, 
 	if step < 0 {
 		i = int(math.Ceil(start)) - 1
 	}
-	for ; i >= int(g.polyPtr[w]) && i < int(g.polyPtr[w+1]); i += step {
-		n := g.nodes[i]
+	for ; i >= int(g.PolyPtr[w]) && i < int(g.PolyPtr[w+1]); i += step {
+		n := g.Nodes[i]
 		if w == goal.way && (goal.pos()-start)*float64(step) > 0 && (float64(i)-goal.pos())*float64(step) > 0 {
 			l.To = goal.pos()
-			l.Meters += length(p, goal.p)
+			l.Meters += Distance(p, goal.p)
 			return l, -1, true
 		}
 		q := g.at(i)
-		l.Meters += length(p, q)
+		l.Meters += Distance(p, q)
 		p = q
-		if n != none && g.node[n] == 0 {
+		if n != none && g.NodeAccess[n] == 0 {
 			break
 		}
 		if n != none || (w == goal.way && float64(i) == goal.pos()) {
@@ -135,7 +135,7 @@ func (g *graph) frontier(a, b match, sign int, scale float64, dual bool) *fronti
 }
 func (f *frontier) push(g *graph, t *trace) {
 	if f.atNode != nil && t.at >= 0 && f.best[t.label] == nil {
-		n := g.nodes[t.at]
+		n := g.Nodes[t.at]
 		f.atNode[n] = append(f.atNode[n], t.label)
 	}
 	f.best[t.label] = t
@@ -154,17 +154,17 @@ func (g *graph) expand(f *frontier, x *trace, visit func(label, Leg, bool)) {
 				if f.sign < 0 {
 					a, b = b, a
 				}
-				if !g.connects(a, b, g.nodes[x.at]) {
+				if !g.connects(a, b, g.Nodes[x.at]) {
 					continue
 				}
 			}
 			l, end, ok := g.walk(w, s, p, d*f.sign, f.goal)
 			// A zero-length loop must not erase the incoming turn context.
-			if !ok || (l.Meters == 0 && k >= 0 && end >= 0 && g.nodes[k] == g.nodes[end]) {
+			if !ok || (l.Meters == 0 && k >= 0 && end >= 0 && g.Nodes[k] == g.Nodes[end]) {
 				continue
 			}
 			done := w == f.goal.way && l.To == f.goal.pos() ||
-				f.target.at >= 0 && end >= 0 && g.nodes[end] == g.nodes[f.target.at]
+				f.target.at >= 0 && end >= 0 && g.Nodes[end] == g.Nodes[f.target.at]
 			if f.sign < 0 {
 				l.From, l.To = l.To, l.From
 			}
@@ -175,9 +175,9 @@ func (g *graph) expand(f *frontier, x *trace, visit func(label, Leg, bool)) {
 		scan(x.way, -1, f.start.pos(), f.start.p)
 		return
 	}
-	n := g.nodes[x.at]
-	for j := g.nodePtr[n]; j < g.nodePtr[n+1]; j++ {
-		w, k := g.occurrence(j)
+	n := g.Nodes[x.at]
+	for j := g.NodePtr[n]; j < g.NodePtr[n+1]; j++ {
+		w, k := g.Occurrence(j)
 		scan(w, k, float64(k), g.at(k))
 	}
 }
@@ -205,7 +205,7 @@ func (g *graph) searchLimit(a, b match, alg Algorithm, limit int) (Route, error)
 		return Route{}, ErrAlgorithm
 	}
 	src, dst := g.endpoint(a), g.endpoint(b)
-	if a.way == b.way && a.pos() == b.pos() || src.at >= 0 && dst.at >= 0 && g.nodes[src.at] == g.nodes[dst.at] {
+	if a.way == b.way && a.pos() == b.pos() || src.at >= 0 && dst.at >= 0 && g.Nodes[src.at] == g.Nodes[dst.at] {
 		return Route{}, nil
 	}
 	dual := alg == Bidirectional
@@ -269,7 +269,7 @@ func (g *graph) searchLimit(a, b match, alg Algorithm, limit int) (Route, error)
 			t := &trace{l, c, priority, x, leg}
 			f.push(g, t)
 			if other != nil {
-				n := g.nodes[l.at]
+				n := g.Nodes[l.at]
 				for _, key := range other.atNode[n] {
 					a, b := l, key
 					if f.sign < 0 {

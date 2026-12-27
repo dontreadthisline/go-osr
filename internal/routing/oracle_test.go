@@ -1,51 +1,53 @@
-package wayrouter
+package routing
 
 import (
 	"errors"
 	"math"
 	"math/rand"
 	"testing"
+
+	"wayrouter/internal/network"
 )
 
 // Synthetic extracts use explicit occurrence lists, including closed ways.
 func fixture(points []Point, ways ...[]int) *graph {
-	g := &graph{polyPtr: []int64{0}, wayPtr: []int64{0}, nodePtr: []int64{0}, banned: map[Turn]bool{}}
+	g := &graph{Graph: network.Graph{PolyPtr: []int64{0}, WayPtr: []int64{0}, NodePtr: []int64{0}}, banned: map[Turn]bool{}}
 	for w, way := range ways {
-		g.way = append(g.way, 1)
-		g.oneway = append(g.oneway, 0)
-		g.reverse = append(g.reverse, 0)
+		g.WayAccess = append(g.WayAccess, 1)
+		g.OneWay = append(g.OneWay, 0)
+		g.Reverse = append(g.Reverse, 0)
 		box := [4]float32{180, 90, -180, -90}
 		for k, n := range way {
 			p := points[n]
 			x, y := float32(p[0]), float32(p[1])
 			box = [4]float32{min(box[0], x), min(box[1], y), max(box[2], x), max(box[3], y)}
-			g.lng = append(g.lng, x)
-			g.lat = append(g.lat, y)
-			g.nodes = append(g.nodes, uint32(n))
-			g.points = append(g.points, uint32(k))
+			g.Lng = append(g.Lng, x)
+			g.Lat = append(g.Lat, y)
+			g.Nodes = append(g.Nodes, uint32(n))
+			g.ShapeOffsets = append(g.ShapeOffsets, uint32(k))
 		}
-		g.boxes = append(g.boxes, box[:]...)
-		g.polyPtr = append(g.polyPtr, g.polyPtr[w]+int64(len(way)))
-		g.wayPtr = append(g.wayPtr, g.polyPtr[w+1])
+		g.Boxes = append(g.Boxes, box[:]...)
+		g.PolyPtr = append(g.PolyPtr, g.PolyPtr[w]+int64(len(way)))
+		g.WayPtr = append(g.WayPtr, g.PolyPtr[w+1])
 	}
 	for n := range points {
-		g.node = append(g.node, 1)
+		g.NodeAccess = append(g.NodeAccess, 1)
 		for w, way := range ways {
 			for k, m := range way {
 				if n == m {
-					g.ways = append(g.ways, uint32(w))
-					g.positions = append(g.positions, uint32(k))
+					g.Ways = append(g.Ways, uint32(w))
+					g.Positions = append(g.Positions, uint32(k))
 				}
 			}
 		}
-		g.nodePtr = append(g.nodePtr, int64(len(g.ways)))
+		g.NodePtr = append(g.NodePtr, int64(len(g.Ways)))
 	}
 	g.landmarks = []landmark{g.buildLandmark(0, 6000)}
 	return g
 }
 
 func (g *graph) sample(w, k int, t float64) match {
-	i := int(g.polyPtr[w]) + k
+	i := int(g.PolyPtr[w]) + k
 	return match{way: w, seg: i, t: t, p: g.at(i).mix(g.at(i+1), t)}
 }
 
@@ -61,14 +63,14 @@ func oracle(g *graph, edges [][]int, src, dst int) float64 {
 	}
 	var arcs []arc
 	for w, e := range edges {
-		if g.way[w] == 0 || g.node[e[0]] == 0 || g.node[e[1]] == 0 {
+		if g.WayAccess[w] == 0 || g.NodeAccess[e[0]] == 0 || g.NodeAccess[e[1]] == 0 {
 			continue
 		}
-		c := length(g.at(2*w), g.at(2*w+1))
-		if g.oneway[w] == 0 || g.reverse[w] == 0 {
+		c := Distance(g.at(2*w), g.at(2*w+1))
+		if g.OneWay[w] == 0 || g.Reverse[w] == 0 {
 			arcs = append(arcs, arc{w, e[0], e[1], c})
 		}
-		if g.oneway[w] == 0 || g.reverse[w] != 0 {
+		if g.OneWay[w] == 0 || g.Reverse[w] != 0 {
 			arcs = append(arcs, arc{w, e[1], e[0], c})
 		}
 	}
@@ -117,16 +119,16 @@ func TestAgainstOracle(t *testing.T) {
 	for trial := 0; trial < 50; trial++ {
 		g := fixture(points, edges...)
 		ends := map[int]match{}
-		g.node[rng.Intn(9)] = 0
+		g.NodeAccess[rng.Intn(9)] = 0
 		for w, e := range edges {
-			g.oneway[w] = byte(rng.Intn(2))
-			g.reverse[w] = byte(rng.Intn(2))
+			g.OneWay[w] = byte(rng.Intn(2))
+			g.Reverse[w] = byte(rng.Intn(2))
 			if rng.Intn(9) == 0 {
-				g.way[w] = 0
+				g.WayAccess[w] = 0
 				continue
 			}
 			for k, n := range e {
-				if g.node[n] != 0 {
+				if g.NodeAccess[n] != 0 {
 					ends[n] = g.sample(w, 0, float64(k))
 				}
 				for v := range edges {
@@ -138,7 +140,7 @@ func TestAgainstOracle(t *testing.T) {
 		}
 		g.landmarks = nil
 		for _, n := range []uint32{0, 4, 8} {
-			if g.node[n] != 0 {
+			if g.NodeAccess[n] != 0 {
 				g.landmarks = append(g.landmarks, g.buildLandmark(n, 250))
 			}
 		}
@@ -171,7 +173,7 @@ func TestAgainstOracle(t *testing.T) {
 
 func TestClosedWay(t *testing.T) {
 	g := fixture([]Point{{0, 0}, {1, 0}, {1, 1}, {0, 1}}, []int{0, 1, 2, 3, 0})
-	g.oneway[0] = 1
+	g.OneWay[0] = 1
 	a, b := g.sample(0, 3, .5), g.sample(0, 0, .5)
 	for _, alg := range algorithms {
 		r := mustRoute(t, g, a, b, alg)
@@ -182,11 +184,11 @@ func TestClosedWay(t *testing.T) {
 		if g.valid(a, b, r) {
 			t.Fatal("invalid length accepted")
 		}
-		g.node[0] = 0
+		g.NodeAccess[0] = 0
 		if _, err := g.search(a, b, alg); err != ErrUnreachable {
 			t.Fatal(alg, err)
 		}
-		g.node[0] = 1
+		g.NodeAccess[0] = 1
 	}
 }
 
@@ -207,7 +209,7 @@ func TestTurnAtJoin(t *testing.T) {
 
 func TestInput(t *testing.T) {
 	g := fixture([]Point{{0, 0}, {.01, 0}}, []int{0, 1})
-	g.indexWays()
+	g.IndexGrid(false)
 	r := Router{g}
 	for _, tc := range []struct {
 		p   Point
@@ -231,7 +233,7 @@ func TestInput(t *testing.T) {
 
 func TestDegenerateAndLimit(t *testing.T) {
 	g := fixture([]Point{{0, 0}, {.01, 0}, {.02, 0}}, []int{0, 1}, []int{1, 2}, []int{1, 1})
-	g.osm = []int64{11, 12, 13}
+	g.OSM = []int64{11, 12, 13}
 	a, b := g.sample(0, 0, .2), g.sample(1, 0, .7)
 	g.banned[Turn{0, 1, 1}] = true
 	router := Router{g}
@@ -249,6 +251,13 @@ func TestDegenerateAndLimit(t *testing.T) {
 		}
 	}
 	if _, _, err := router.Shape(Leg{Way: 0, From: math.NaN()}); err != ErrPath {
+		t.Fatal(err)
+	}
+}
+
+func check(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
 		t.Fatal(err)
 	}
 }

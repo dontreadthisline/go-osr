@@ -1,4 +1,4 @@
-package wayrouter
+package routing
 
 import (
 	"errors"
@@ -31,7 +31,7 @@ func TestLandmarkBounds(t *testing.T) {
 		}
 		want := mustRoute(t, g, a, b, Dijkstra).Meters
 		h := indexed.g.lowerBound(0, b.p, indexed.g.landmarkTarget(b))
-		if math.Abs(h-min(radius, want)) > 1e-6 || h <= length(a.p, b.p) {
+		if math.Abs(h-min(radius, want)) > 1e-6 || h <= Distance(a.p, b.p) {
 			t.Fatal(radius, h, want)
 		}
 		got, err := indexed.Search(a.p, b.p, ALT)

@@ -1,4 +1,4 @@
-package wayrouter
+package routing
 
 import (
 	"container/heap"
@@ -10,7 +10,7 @@ import (
 )
 
 type routeSearch struct {
-	*network
+	*Network
 	g                  *graph
 	profile            string
 	speed              float64
@@ -32,34 +32,34 @@ func (t *routeSearch) price(w, distance int) price {
 	dist := float64(distance)
 	switch t.profile {
 	case "car":
-		base := seconds(dist*3.6, float64(t.network.speed[w]))
+		base := seconds(dist*3.6, float64(t.SpeedKMH[w]))
 		cost := base
-		if t.destination[w] != 0 {
+		if t.Destination[w] != 0 {
 			cost = base*5 + 120
 		}
 		return price{cost, base}
 	case "bike":
 		speed := 4.2
-		if t.big[w] != 0 {
+		if t.BigStreet[w] != 0 {
 			speed -= .7
 		}
-		if t.quiet[w] != 0 {
+		if t.MotorVehicleNo[w] != 0 {
 			speed += .5
 		}
 		return price{seconds(dist, speed), seconds(dist, 4.2)}
 	default:
 		speed := t.speed
-		if t.big[w] != 0 {
+		if t.BigStreet[w] != 0 {
 			speed -= .2
 		}
-		if t.quiet[w] != 0 {
+		if t.MotorVehicleNo[w] != 0 {
 			speed += .1
 		}
 		p := price{seconds(dist, speed), seconds(dist, t.speed)}
-		if t.foot[w] == 0 {
+		if t.FootAccess[w] == 0 {
 			p.cost += 90
 		}
-		if t.sidewalk[w] != 0 {
+		if t.Sidewalk[w] != 0 {
 			p.cost += 45
 		}
 		return p
@@ -86,7 +86,7 @@ type feature struct {
 	Properties any      `json:"properties"`
 	Geometry   geometry `json:"geometry"`
 }
-type collection struct {
+type Collection struct {
 	Type     string    `json:"type"`
 	Metadata *metadata `json:"metadata,omitempty"`
 	Features []feature `json:"features"`
@@ -101,7 +101,7 @@ type annotatedSegment struct {
 	Nav navigation `json:"nav"`
 }
 
-func (fc *collection) add(s segment, duration int, pts []Point, nav navigation) {
+func (fc *Collection) add(s segment, duration int, pts []Point, nav navigation) {
 	fc.Features = append(fc.Features, line(annotatedSegment{s, nav}, pts))
 	fc.Metadata.Distance += float64(s.Distance)
 	fc.Metadata.Duration += duration
@@ -120,19 +120,19 @@ type candidate struct {
 	links  []accessLeg
 }
 
-func (t *routeSearch) matches(loc location, sign int) []candidate {
+func (t *routeSearch) matches(loc Location, sign int) []candidate {
 	g := t.g
 	var out []candidate
 	for radius := 100.; radius <= 1600 && len(out) == 0; radius *= 2 {
 		seen := make(map[int]bool)
-		g.projections(loc.point(), radius, func(m match) {
+		g.projections(loc.Point, radius, func(m match) {
 			w := m.way
 			if seen[w] {
 				return
 			}
 			seen[w] = true
 			// Same equirectangular offset as the Python matcher.
-			m.offset = math.Hypot((m.p[0]-*loc.Lng)*111320*math.Cos(*loc.Lat*rad), (m.p[1]-*loc.Lat)*110574)
+			m.offset = math.Hypot((m.p[0]-loc.Point[0])*111320*math.Cos(loc.Point[1]*rad), (m.p[1]-loc.Point[1])*110574)
 			if m.offset > radius {
 				return
 			}
@@ -146,20 +146,20 @@ func (t *routeSearch) matches(loc location, sign int) []candidate {
 					i++
 				}
 				dist, p := m.offset, m.p
-				for ; i >= int(g.polyPtr[w]) && i < int(g.polyPtr[w+1]); i += d {
+				for ; i >= int(g.PolyPtr[w]) && i < int(g.PolyPtr[w+1]); i += d {
 					q := g.at(i)
 					dist += apiLength(p, q)
 					p = q
-					n := g.nodes[i]
+					n := g.Nodes[i]
 					if n == none {
 						continue
 					}
-					if g.node[n] == 0 {
+					if g.NodeAccess[n] == 0 {
 						break
 					}
 					if t.pedestrian() && loc.Level != nil {
 						code := levelCode(*loc.Level)
-						if t.from[w] != code && t.to[w] != code && !(code == 33 && t.from[w] == 0 && t.to[w] == 0) && !covers(t.elevatorLevels(n), code) {
+						if t.FromLevel[w] != code && t.ToLevel[w] != code && !(code == 33 && t.FromLevel[w] == 0 && t.ToLevel[w] == 0) && !covers(t.elevatorLevels(n), code) {
 							break
 						}
 					}
@@ -182,7 +182,7 @@ func (t *routeSearch) matches(loc location, sign int) []candidate {
 	return out
 }
 
-func apiLength(p, q Point) float64 { return length(p, q) * (6371000. / 6371008.8) }
+func apiLength(p, q Point) float64 { return Distance(p, q) * (6371000. / 6371008.8) }
 
 type state struct {
 	node  uint32
@@ -239,19 +239,19 @@ func (t *routeSearch) fallbackBound(cost int, beeline float64) int {
 
 // Multi-source Dijkstra for both sides of an origin way. Prefer the
 // nearest reachable destination way, then its cheapest feasible side.
-func (t *routeSearch) shortest(ctx context.Context, origin candidate, goals []candidate, end location, beeline float64) (*step, accessLeg, error) {
+func (t *routeSearch) shortest(ctx context.Context, origin candidate, goals []candidate, end Location, beeline float64) (*step, accessLeg, error) {
 	g := t.g
 	targets := make(map[uint32][]target)
 	first := len(goals)
 	for rank, c := range goals {
-		if t.component[origin.way] != t.component[c.way] {
+		if t.Component[origin.way] != t.Component[c.way] {
 			continue
 		}
 		for _, l := range c.links {
 			if l.cost >= t.maxCost {
 				continue
 			}
-			n := g.nodes[l.at]
+			n := g.Nodes[l.at]
 			targets[n] = append(targets[n], target{rank, l})
 			first = min(first, rank)
 		}
@@ -273,9 +273,9 @@ func (t *routeSearch) shortest(ctx context.Context, origin candidate, goals []ca
 		heap.Push(&q, &s)
 	}
 	for i, l := range origin.links {
-		st := state{node: g.nodes[l.at]}
+		st := state{node: g.Nodes[l.at]}
 		if t.pedestrian() {
-			st.floor = t.from[origin.way]
+			st.floor = t.FromLevel[origin.way]
 		}
 		push(step{state: st, from: int64(i), total: l.cost})
 	}
@@ -313,16 +313,16 @@ func (t *routeSearch) shortest(ctx context.Context, origin candidate, goals []ca
 				bound = min(bound, t.fallbackBound(x.total, beeline))
 			}
 		}
-		for j := g.nodePtr[x.node]; j < g.nodePtr[x.node+1]; j++ {
-			w := int(g.ways[j])
-			a := g.wayPtr[w] + int64(g.positions[j])
+		for j := g.NodePtr[x.node]; j < g.NodePtr[x.node+1]; j++ {
+			w := int(g.Ways[j])
+			a := g.WayPtr[w] + int64(g.Positions[j])
 			for _, d := range []int64{-1, 1} {
 				b := a + d
-				if b < g.wayPtr[w] || b >= g.wayPtr[w+1] || !g.allowed(w, int(d)) {
+				if b < g.WayPtr[w] || b >= g.WayPtr[w+1] || !g.allowed(w, int(d)) {
 					continue
 				}
-				n := t.wayNodes[b]
-				if g.node[n] == 0 {
+				n := t.WayNodes[b]
+				if g.NodeAccess[n] == 0 {
 					continue
 				}
 				p := t.price(w, t.distance(w, a, b))
@@ -333,7 +333,7 @@ func (t *routeSearch) shortest(ctx context.Context, origin candidate, goals []ca
 					}
 					st.arrival = d * (b + 1)
 				}
-				if t.pedestrian() && t.nodeElevator[n] != 0 {
+				if t.pedestrian() && t.NodeElevator[n] != 0 {
 					p.cost += 90
 					p.duration += 90
 				}
@@ -351,11 +351,11 @@ func (t *routeSearch) shortest(ctx context.Context, origin candidate, goals []ca
 }
 
 func (t *routeSearch) distance(w int, a, b int64) int {
-	return int(t.distances[t.distPtr[w]+min(a, b)-t.g.wayPtr[w]])
+	return int(t.Distances[t.DistPtr[w]+min(a, b)-t.g.WayPtr[w]])
 }
 
-func (t *routeSearch) addLink(fc *collection, l accessLeg, loc location, reverse bool, back arm, floor byte) arm {
-	pts := []Point{loc.point(), l.m.p}
+func (t *routeSearch) addLink(fc *Collection, l accessLeg, loc Location, reverse bool, back arm, floor byte) arm {
+	pts := []Point{loc.Point, l.m.p}
 	i, d := l.m.seg+1, 1
 	if l.at <= l.m.seg {
 		i, d = l.m.seg, -1
@@ -379,7 +379,7 @@ func (t *routeSearch) addLink(fc *collection, l accessLeg, loc location, reverse
 		out, shape = side, pts[:len(pts)-1]
 	}
 	nav := t.navFor(l.m.way, out, back, floor, shape)
-	if len(shape) < 2 || len(shape) == 2 && length(shape[0], shape[1]) < 0.1 {
+	if len(shape) < 2 || len(shape) == 2 && Distance(shape[0], shape[1]) < 0.1 {
 		nav.branch = branch{}
 		nav.EndHeading = 0
 		side = arm{}
@@ -391,11 +391,11 @@ func (t *routeSearch) addLink(fc *collection, l accessLeg, loc location, reverse
 	return side
 }
 
-func (t *routeSearch) route(ctx context.Context, start, end location) (collection, error) {
-	fc := collection{Type: "FeatureCollection", Metadata: &metadata{}}
-	d := apiLength(start.point(), end.point())
+func (t *routeSearch) route(ctx context.Context, start, end Location) (Collection, error) {
+	fc := Collection{Type: "FeatureCollection", Metadata: &metadata{}}
+	d := apiLength(start.Point, end.Point)
 	if d < 8 {
-		fc.add(segment{Level: start.level(), Cost: 60, Distance: int(d)}, 60, []Point{start.point(), end.point()}, navigation{Profile: t.profile, Node: -1, Alternatives: []branch{}, branch: branch{Heading: azimuth(start.point(), end.point())}, EndHeading: azimuth(start.point(), end.point())})
+		fc.add(segment{Level: start.level(), Cost: 60, Distance: int(d)}, 60, []Point{start.Point, end.Point}, navigation{Profile: t.profile, Node: -1, Alternatives: []branch{}, branch: branch{Heading: azimuth(start.Point, end.Point)}, EndHeading: azimuth(start.Point, end.Point)})
 		fc.Metadata.Distance = d
 		return fc, nil
 	}
@@ -430,16 +430,16 @@ func (t *routeSearch) route(ctx context.Context, start, end location) (collectio
 		r := Router{t.g}
 		for _, s := range path {
 			w := s.way
-			pos := func(i int64) float64 { return float64(t.g.polyPtr[w] + int64(t.g.points[i])) }
+			pos := func(i int64) float64 { return float64(t.g.PolyPtr[w] + int64(t.g.ShapeOffsets[i])) }
 			id, points, err := r.Shape(Leg{Way: w, From: pos(s.from), To: pos(s.to)})
 			if err != nil {
 				return fc, err
 			}
-			code := t.from[w]
+			code := t.FromLevel[w]
 			if s.from > s.to {
-				code = t.to[w]
+				code = t.ToLevel[w]
 			}
-			fc.add(segment{level(code), id, t.name(w), s.price.cost, t.distance(w, s.from, s.to)}, s.price.duration, points, t.navFor(w, arm{int(pos(s.from)), int(s.to - s.from)}, back, currentFloor, points))
+			fc.add(segment{level(code), id, t.Name(w), s.price.cost, t.distance(w, s.from, s.to)}, s.price.duration, points, t.navFor(w, arm{int(pos(s.from)), int(s.to - s.from)}, back, currentFloor, points))
 			back = arm{int(pos(s.to)), int(s.from - s.to)}
 			currentFloor = s.floor
 		}
@@ -447,4 +447,32 @@ func (t *routeSearch) route(ctx context.Context, start, end location) (collectio
 		return fc, nil
 	}
 	return fc, ErrUnreachable
+}
+
+// Location distinguishes an unspecified floor from an explicit ground floor.
+type Location struct {
+	Point Point
+	Level *float64
+}
+
+func (loc Location) level() float64 {
+	if loc.Level == nil {
+		return 0
+	}
+	return level(levelCode(*loc.Level))
+}
+
+type TravelOptions struct {
+	Profile             string
+	FootSpeed           float64
+	Uturn               bool
+	MaxCost, Expansions int
+}
+
+func (n *Network) Supports(profile string) bool { return n.modes[profile] != nil }
+
+// Travel allocates a single expansion budget across all endpoint candidates.
+func (n *Network) Travel(ctx context.Context, start, end Location, opt TravelOptions) (Collection, error) {
+	t := routeSearch{Network: n, g: n.modes[opt.Profile], profile: opt.Profile, speed: opt.FootSpeed, uturn: opt.Uturn, maxCost: opt.MaxCost, remaining: opt.Expansions}
+	return t.route(ctx, start, end)
 }

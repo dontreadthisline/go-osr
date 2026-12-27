@@ -7,7 +7,19 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"wayrouter/internal/testnet"
 )
+
+type navigation struct {
+	Profile, Name, Highway, Ref, Destination string
+	WayID                                    int64 `json:"way_id"`
+	Heading                                  float64
+	EndHeading                               float64 `json:"end_heading"`
+	Node                                     int
+	Roundabout                               bool
+	Alternatives                             []navigation
+}
 
 func readNav(t *testing.T, h http.Handler, q string) []navigation {
 	t.Helper()
@@ -17,7 +29,7 @@ func readNav(t *testing.T, h http.Handler, q string) []navigation {
 		t.Fatal(w.Code, w.Body)
 	}
 	var fc struct {
-		Features []struct{ Properties annotatedSegment }
+		Features []struct{ Properties struct{ Nav navigation } }
 	}
 	check(t, json.Unmarshal(w.Body.Bytes(), &fc))
 	var result []navigation
@@ -35,8 +47,9 @@ func readNav(t *testing.T, h http.Handler, q string) []navigation {
 }
 
 func TestNavigation(t *testing.T) {
-	s := testAPI()
-	s.net.nav = &navData{codes: []uint32{0, 1, 0}, Rows: []navTags{{}, {Highway: "trunk_link", Ref: "G1", Forward: "东", Backward: "西"}}}
+	dir := testnet.Write(t, nil)
+	s, err := OpenAPIWithNavigation(dir, dir, 2, 100)
+	check(t, err)
 	ns := readNav(t, s, testCar)
 	if len(ns) != 3 || ns[0].WayID != 11 || ns[2].WayID != 33 || ns[2].Node != 2 {
 		t.Fatal(ns)
@@ -53,33 +66,6 @@ func TestNavigation(t *testing.T) {
 	short := readNav(t, s, strings.Replace(testCar, "0.0055", "0.00051", 1))
 	if len(short) != 1 || short[0].WayID != 0 {
 		t.Fatal(short)
-	}
-}
-
-func TestAlternativeArms(t *testing.T) {
-	s := testAPI()
-	s.net.nav = &navData{codes: []uint32{0, 1, 0}, Rows: []navTags{{}, {Forward: "东", Backward: "西"}}}
-	r := routeSearch{network: s.net, profile: "car", g: s.net.modes["car"]}
-	// Approach from a different road with no excluded return arm.
-	a := r.alternatives(1, 0, arm{2, 1}, arm{})
-	if len(a) != 1 || a[0].WayID != 11 || a[0].Heading != 270 {
-		t.Fatal(a)
-	}
-	r.g.node[0] = 0
-	if a := r.alternatives(1, 0, arm{2, 1}, arm{}); len(a) != 0 {
-		t.Fatal(a)
-	}
-	if a := r.alternatives(2, 0, arm{5, 1}, arm{}); len(a) != 0 {
-		t.Fatal("against traffic", a)
-	}
-	r.profile, r.g = "foot", s.net.modes["foot"]
-	a = r.alternatives(2, 0, arm{5, 1}, arm{})
-	if len(a) != 1 || a[0].Destination != "西" || a[0].Heading != 315 {
-		t.Fatal(a)
-	}
-	r.from[1] = 36
-	if a := r.alternatives(2, 34, arm{5, 1}, arm{}); len(a) != 0 {
-		t.Fatal("wrong level", a)
 	}
 }
 

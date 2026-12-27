@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"wayrouter/internal/routing"
 )
 
 // TestRegions is an opt-in spatial generalisation check. It emits every
@@ -36,6 +38,8 @@ func TestRegions(t *testing.T) {
 		name   string
 		origin Point
 	}{{"Beijing", Point{116.42, 39.93}}, {"Shanghai", Point{121.48, 31.23}}, {"Shenzhen", Point{114.05, 22.54}}} {
+		const rad = math.Pi / 180
+		const meters = 6371008.8 * rad
 		at := func(km, angle float64) Point {
 			a := angle * rad
 			return Point{city.origin[0] + math.Sin(a)*km*1000/(meters*math.Cos(city.origin[1]*rad)), city.origin[1] + math.Cos(a)*km*1000/meters}
@@ -43,14 +47,14 @@ func TestRegions(t *testing.T) {
 		var seeds []Point
 		for i := 0; i < 8; i++ {
 			p := at(3, float64(45*i))
-			if m, ok := base.g.snap(p); ok && len(base.g.neighbors(m)) > 0 {
+			if routing.CanSeed(base, p) {
 				seeds = append(seeds, p)
 			}
 		}
 		start := time.Now()
 		r, e := base.WithLandmarks(seeds, 7500)
 		check(t, e)
-		t.Log(city.name, "index", len(r.g.landmarks), time.Since(start))
+		t.Log(city.name, "index", routing.Stats(r).Landmarks, time.Since(start))
 		for _, km := range []float64{0.5, 2, 6, 12} {
 			for a := 15; a < 360; a += 45 {
 				tr := trip{fmt.Sprintf("%s/%.1f/%d", city.name, km, a), "", city.origin, at(km, float64(a))}
