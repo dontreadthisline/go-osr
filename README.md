@@ -21,6 +21,8 @@ curl -fsS http://localhost:8401/api/route -H 'Content-Type: application/json' -d
 
 **选型建议**　先用 A* 做精确查询。北京长距离组中，A* 骑行和驾车的墙钟 p50 分别为 0.537 和 0.465 ms。若重复查询集中在固定区域，可试 ALT。四个地标使该组平均展开数下降约 35% 和 36%，骑行 p50 仍略高于 A*。需要缩短中位延时且能接受绕行时可试加权 A*。本次最大绕行为 61.58 m（2.513%），理论上界为 25%。[分组结果与限制](benchmark/README.md) · [原始样本](benchmark/results/)
 
+[三城扩展实验](benchmark/cities/README.md)另取北京、上海、深圳 96 对端点，覆盖 0.5 至 12 公里。普通 A* 的 p95 优于本次地标配置，ALT 的中位数更低。19 次触及 Dijkstra 搜索上限的查询单独复查，另有 12 次匹配失败。两批数据分别报告。
+
 ### 库的输入和范围
 
 - 使用 Linux 小端 64 位环境、Go 1.22 或以上。准备 py-osr 的完整提取目录，包含 `manifest.json` 和 C 序 NPY v1 数组。可在 py-osr 项目中用 `uv run py-osr extract -i region.osm.pbf -o graph --shards 1` 生成自己的数据。真实回归与基准依赖覆盖北京的相同版本路网，身份信息见[预处理记录](benchmark/results/bike-preprocess.csv)。仓库不含路网原始数据。
