@@ -4,6 +4,8 @@
 
 ## 独立 HTTP 服务
 
+每段路线的 `properties.nav` 给出进出方向和路口可选分支。识别环岛、匝道和路牌还需加载[导航属性文件](NAVIGATION.md)。
+
 将 `OSR_DATA` 设为完整的 py-osr 提取目录，在本模块运行 `go run ./cmd/go-osr`。默认监听 `localhost:8401`，可用 `-listen` 和 `-data` 指定地址和数据目录。进程只读路网，用 Go 在本地完成匹配、搜索与 GeoJSON 输出。现有 Python 服务和前端代理配置可以保持原样。
 
 ```sh

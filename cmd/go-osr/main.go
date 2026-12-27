@@ -19,11 +19,12 @@ func main() {
 	addr := flag.String("listen", "localhost:8401", "HTTP listen address")
 	workers := flag.Int("concurrency", 4, "maximum active searches and bounding box queries")
 	limit := flag.Int("expansions", 250000, "maximum expanded states per request")
+	navDir := flag.String("nav", "", "optional OSM navigation sidecar directory")
 	flag.Parse()
 	if *data == "" {
 		log.Fatal("set OSR_DATA or -data")
 	}
-	h, err := wayrouter.OpenAPI(*data, *workers, *limit)
+	h, err := wayrouter.OpenAPIWithNavigation(*data, *navDir, *workers, *limit)
 	if err != nil {
 		log.Fatal(err)
 	}

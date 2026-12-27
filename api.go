@@ -44,12 +44,23 @@ type service struct {
 // OpenAPI creates an independent HTTP handler. Concurrency and expansion
 // limits apply across all profiles. Each request owns its search state.
 func OpenAPI(dir string, concurrency, expansions int) (http.Handler, error) {
+	return OpenAPIWithNavigation(dir, "", concurrency, expansions)
+}
+
+// OpenAPIWithNavigation adds OSM highway types and signs when navDir is set.
+// The ordered junction alternatives are available even without the sidecar.
+func OpenAPIWithNavigation(dir, navDir string, concurrency, expansions int) (http.Handler, error) {
 	if concurrency <= 0 || expansions <= 0 {
 		return nil, errors.New("limits must be positive")
 	}
 	n, err := openNetwork(dir)
 	if err != nil {
 		return nil, err
+	}
+	if navDir != "" {
+		if err := n.loadNavigation(navDir); err != nil {
+			return nil, err
+		}
 	}
 	return &service{n, make(chan struct{}, concurrency), expansions}, nil
 }

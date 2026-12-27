@@ -11,6 +11,7 @@ import (
 // One spatial index covers all ways, including those only needed by /graph.
 // Profile views share the shape and adjacency maps, never mutable query state.
 type network struct {
+	nav                                     *navData
 	modes                                   map[string]*graph
 	names                                   []string
 	nameIndex                               []int32

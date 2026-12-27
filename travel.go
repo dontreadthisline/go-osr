@@ -95,8 +95,14 @@ type collection struct {
 func line(props any, points []Point) feature {
 	return feature{"Feature", props, geometry{"LineString", points}}
 }
-func (fc *collection) add(s segment, duration int, pts []Point) {
-	fc.Features = append(fc.Features, line(s, pts))
+
+type annotatedSegment struct {
+	segment
+	Nav navigation `json:"nav"`
+}
+
+func (fc *collection) add(s segment, duration int, pts []Point, nav navigation) {
+	fc.Features = append(fc.Features, line(annotatedSegment{s, nav}, pts))
 	fc.Metadata.Distance += float64(s.Distance)
 	fc.Metadata.Duration += duration
 }
@@ -348,7 +354,7 @@ func (t *routeSearch) distance(w int, a, b int64) int {
 	return int(t.distances[t.distPtr[w]+min(a, b)-t.g.wayPtr[w]])
 }
 
-func (t *routeSearch) addLink(fc *collection, l accessLeg, loc location, reverse bool) {
+func (t *routeSearch) addLink(fc *collection, l accessLeg, loc location, reverse bool, back arm, floor byte) arm {
 	pts := []Point{loc.point(), l.m.p}
 	i, d := l.m.seg+1, 1
 	if l.at <= l.m.seg {
@@ -366,14 +372,30 @@ func (t *routeSearch) addLink(fc *collection, l accessLeg, loc location, reverse
 	if reverse {
 		slices.Reverse(pts)
 	}
-	fc.add(segment{Level: loc.level(), Cost: l.cost, Distance: l.distance}, l.cost, pts)
+	// Discard the projected-to-input connector when measuring headings.
+	side := arm{l.at, -d}
+	out, shape := arm{-1, d}, pts[1:]
+	if reverse {
+		out, shape = side, pts[:len(pts)-1]
+	}
+	nav := t.navFor(l.m.way, out, back, floor, shape)
+	if len(shape) < 2 || len(shape) == 2 && length(shape[0], shape[1]) < 0.1 {
+		nav.branch = branch{}
+		nav.EndHeading = 0
+		side = arm{}
+	}
+	fc.add(segment{Level: loc.level(), Cost: l.cost, Distance: l.distance}, l.cost, pts, nav)
+	if len(shape) < 2 {
+		return arm{}
+	}
+	return side
 }
 
 func (t *routeSearch) route(ctx context.Context, start, end location) (collection, error) {
 	fc := collection{Type: "FeatureCollection", Metadata: &metadata{}}
 	d := apiLength(start.point(), end.point())
 	if d < 8 {
-		fc.add(segment{Level: start.level(), Cost: 60, Distance: int(d)}, 60, []Point{start.point(), end.point()})
+		fc.add(segment{Level: start.level(), Cost: 60, Distance: int(d)}, 60, []Point{start.point(), end.point()}, navigation{Profile: t.profile, Node: -1, Alternatives: []branch{}, branch: branch{Heading: azimuth(start.point(), end.point())}, EndHeading: azimuth(start.point(), end.point())})
 		fc.Metadata.Distance = d
 		return fc, nil
 	}
@@ -403,7 +425,8 @@ func (t *routeSearch) route(ctx context.Context, start, end location) (collectio
 			path = append(path, x)
 		}
 		slices.Reverse(path)
-		t.addLink(&fc, origin.links[x.from], start, false)
+		back := t.addLink(&fc, origin.links[x.from], start, false, arm{}, x.floor)
+		currentFloor := x.floor
 		r := Router{t.g}
 		for _, s := range path {
 			w := s.way
@@ -416,9 +439,11 @@ func (t *routeSearch) route(ctx context.Context, start, end location) (collectio
 			if s.from > s.to {
 				code = t.to[w]
 			}
-			fc.add(segment{level(code), id, t.name(w), s.price.cost, t.distance(w, s.from, s.to)}, s.price.duration, points)
+			fc.add(segment{level(code), id, t.name(w), s.price.cost, t.distance(w, s.from, s.to)}, s.price.duration, points, t.navFor(w, arm{int(pos(s.from)), int(s.to - s.from)}, back, currentFloor, points))
+			back = arm{int(pos(s.to)), int(s.from - s.to)}
+			currentFloor = s.floor
 		}
-		t.addLink(&fc, last, end, true)
+		t.addLink(&fc, last, end, true, back, currentFloor)
 		return fc, nil
 	}
 	return fc, ErrUnreachable
