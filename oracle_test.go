@@ -40,6 +40,7 @@ func fixture(points []Point, ways ...[]int) *graph {
 		}
 		g.nodePtr = append(g.nodePtr, int64(len(g.ways)))
 	}
+	g.landmarks = []landmark{g.buildLandmark(0, 6000)}
 	return g
 }
 
@@ -133,6 +134,12 @@ func TestAgainstOracle(t *testing.T) {
 						g.banned[Turn{w, uint32(n), v}] = true
 					}
 				}
+			}
+		}
+		g.landmarks = nil
+		for _, n := range []uint32{0, 4, 8} {
+			if g.node[n] != 0 {
+				g.landmarks = append(g.landmarks, g.buildLandmark(n, 250))
 			}
 		}
 		for i, a := range ends {

@@ -1,0 +1,2 @@
+mode,landmarks,radius_m,entries,index_wall_ms,index_cpu_ms,heap_with_index_after_gc_bytes,index_peak_rss_kib
+bike,4,6000,28073,30.099,30.095,71844136,859780

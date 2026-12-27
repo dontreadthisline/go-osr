@@ -1,0 +1,2 @@
+mode,go,arch,ways,nodes,manifest_sha256,open_wall_ms,open_cpu_ms,heap_after_gc_bytes,open_peak_rss_kib,total_peak_rss_kib,warmups,runs,expansion_cap
+car,go1.27.5,amd64,8663953,12138237,b2689327d320742ce665701a117c6c46e8bf1a0a9a49d2c93cfbed30be265690,810.154,410.127,74141664,242916,905988,2,25,150000

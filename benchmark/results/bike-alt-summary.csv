@@ -1,0 +1,4 @@
+band,algorithm,n,reachable,same_reach,wall_p50_ms,wall_p95_ms,cpu_p50_ms,cpu_p95_ms,mean_alloc_bytes,mean_expanded,max_abs_delta_m,max_abs_delta_pct
+short,alt,75,50,75,0.029,0.034,0.030,0.034,1981.3,4.7,0.000000,0.000000
+medium,alt,75,75,75,0.045,0.237,0.045,0.235,31056.0,113.7,0.000000,0.000000
+long,alt,75,75,75,0.553,0.906,0.552,0.915,208282.7,846.3,0.000000,0.000000

@@ -1,0 +1,2 @@
+mode,landmarks,radius_m,entries,index_wall_ms,index_cpu_ms,heap_with_index_after_gc_bytes,index_peak_rss_kib
+car,4,6000,26902,28.870,28.884,74955400,857668

@@ -13,6 +13,7 @@ type Algorithm string
 const (
 	Dijkstra      Algorithm = "dijkstra"
 	AStar         Algorithm = "astar"
+	ALT           Algorithm = "alt"
 	Bidirectional Algorithm = "bidirectional"
 	Weighted      Algorithm = "weighted"
 	Weight                  = 1.25
@@ -176,8 +177,7 @@ func (g *graph) expand(f *frontier, x *trace, visit func(label, Leg, bool)) {
 	}
 	n := g.nodes[x.at]
 	for j := g.nodePtr[n]; j < g.nodePtr[n+1]; j++ {
-		w := int(g.ways[j])
-		k := int(g.polyPtr[w]) + int(g.points[g.wayPtr[w]+int64(g.positions[j])])
+		w, k := g.occurrence(j)
 		scan(w, k, float64(k), g.at(k))
 	}
 }
@@ -188,7 +188,14 @@ func (g *graph) search(a, b match, alg Algorithm) (Route, error) {
 
 func (g *graph) searchLimit(a, b match, alg Algorithm, limit int) (Route, error) {
 	scale := 0.
+	var target []float64
 	switch alg {
+	case ALT:
+		if len(g.landmarks) == 0 {
+			return Route{}, ErrLandmarks
+		}
+		target = g.landmarkTarget(b)
+		scale = 1
 	case AStar:
 		scale = 1
 	case Weighted:
@@ -254,7 +261,7 @@ func (g *graph) searchLimit(a, b match, alg Algorithm, limit int) (Route, error)
 			}
 			priority := c
 			if f.scale != 0 {
-				priority += f.scale * length(g.at(l.at), f.goal.p)
+				priority += f.scale * g.lowerBound(l.at, f.goal.p, target)
 			}
 			if priority >= r.Meters {
 				return

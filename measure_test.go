@@ -20,6 +20,11 @@ const warmups = 2
 const samples = 25
 const expansionCap = 150000
 
+// Fixed anchors in the two study areas, independent of query endpoints.
+var benchmarkSeeds = []Point{{116.4, 40.06}, {116.43, 40.08}, {116.4, 39.93}, {116.45, 39.91}}
+
+const benchmarkRadius = 6000
+
 type trip struct {
 	id, band string
 	a, b     Point
@@ -113,7 +118,7 @@ type group struct {
 	alg  Algorithm
 }
 
-func summarize(f *os.File, k group, obs []observation) {
+func summarize(f io.Writer, k group, obs []observation) {
 	n := len(obs)
 	wall, cpu := make([]int64, n), make([]int64, n)
 	var alloc uint64
@@ -160,6 +165,26 @@ func TestMeasure(t *testing.T) {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 	t.Logf("%s preprocess %s heap %d", mode, elapsed, m.HeapAlloc)
+	prefix, selected := mode, baseAlgorithms
+	var landmarkStats string
+	if os.Getenv("OSR_ALT") == "1" {
+		prefix, selected = mode+"-alt", []Algorithm{ALT}
+		beginCPU, _ := usage(t)
+		begin := time.Now()
+		r, err = r.WithLandmarks(benchmarkSeeds, benchmarkRadius)
+		wall := time.Since(begin)
+		endCPU, rss := usage(t)
+		check(t, err)
+		runtime.GC()
+		var indexed runtime.MemStats
+		runtime.ReadMemStats(&indexed)
+		entries := 0
+		for _, l := range r.g.landmarks {
+			entries += len(l.dist)
+		}
+		landmarkStats = fmt.Sprintf("%s,%d,%d,%d,%.3f,%.3f,%d,%d", mode, len(r.g.landmarks), benchmarkRadius, entries, float64(wall)/1e6, float64(endCPU-beginCPU)/1e3, indexed.HeapAlloc, rss)
+		t.Log("landmarks", landmarkStats)
+	}
 	baseline := make([]Route, len(trips))
 	status := make([]error, len(trips))
 	for i, tr := range trips {
@@ -175,10 +200,17 @@ func TestMeasure(t *testing.T) {
 	}
 	check(t, os.MkdirAll(out, 0755))
 	create := func(s string) *os.File {
-		f, err := os.OpenFile(filepath.Join(out, mode+"-"+s+".csv"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		f, err := os.OpenFile(filepath.Join(out, prefix+"-"+s+".csv"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 		check(t, err)
 		t.Cleanup(func() { check(t, f.Close()) })
 		return f
+	}
+	if landmarkStats != "" {
+		index := create("landmarks")
+		_, err = fmt.Fprintln(index, "mode,landmarks,radius_m,entries,index_wall_ms,index_cpu_ms,heap_with_index_after_gc_bytes,index_peak_rss_kib")
+		check(t, err)
+		_, err = fmt.Fprintln(index, landmarkStats)
+		check(t, err)
 	}
 	raw := create("raw")
 	summary := create("summary")
@@ -188,8 +220,8 @@ func TestMeasure(t *testing.T) {
 	results := map[group][]observation{}
 	for run := -warmups; run < samples; run++ {
 		for i, tr := range trips {
-			for j := range algorithms {
-				alg := algorithms[(run+warmups+i+j)%len(algorithms)]
+			for j := range selected {
+				alg := selected[(run+warmups+i+j)%len(selected)]
 				o := measure(t, r, tr, alg, baseline[i], status[i])
 				if run < 0 {
 					continue
@@ -209,7 +241,7 @@ func TestMeasure(t *testing.T) {
 	}
 	_, totalPeak := usage(t)
 	for _, band := range []string{"short", "medium", "long"} {
-		for _, alg := range algorithms {
+		for _, alg := range selected {
 			k := group{band, alg}
 			summarize(summary, k, results[k])
 		}

@@ -49,6 +49,7 @@ type graph struct {
 	nearby                         map[cell][]uint32
 	osm                            []int64
 	banned                         map[Turn]bool
+	landmarks                      []landmark
 }
 
 func load(dir, mode string) (*graph, error) {
@@ -180,4 +181,11 @@ func (g *graph) snap(o Point) (match, bool) {
 		}
 	}
 	return best, best.way >= 0
+}
+
+// occurrence translates a junction adjacency entry into a global shape index.
+func (g *graph) occurrence(j int64) (w, k int) {
+	w = int(g.ways[j])
+	k = int(g.polyPtr[w]) + int(g.points[g.wayPtr[w]+int64(g.positions[j])])
+	return w, k
 }

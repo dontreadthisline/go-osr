@@ -6,7 +6,8 @@ import (
 	"testing"
 )
 
-var algorithms = []Algorithm{Dijkstra, AStar, Bidirectional, Weighted}
+var baseAlgorithms = []Algorithm{Dijkstra, AStar, Bidirectional, Weighted}
+var algorithms = append(baseAlgorithms, ALT)
 
 func mustRoute(t *testing.T, g *graph, a, b match, alg Algorithm) Route {
 	t.Helper()
@@ -27,6 +28,9 @@ func TestReal(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
+		indexed, err := (&Router{g}).WithLandmarks(benchmarkSeeds, benchmarkRadius)
+		check(t, err)
+		g = indexed.g
 		a, ok := g.snap(Point{116.412684, 40.066612})
 		if !ok {
 			t.Fatal("source")
@@ -52,6 +56,7 @@ func TestWayLabels(t *testing.T) {
 		polyPtr: []int64{0, 5, 7}, ways: []uint32{0, 1, 0, 1}, positions: []uint32{0, 0, 1, 1},
 		nodePtr: []int64{0, 2, 4}, wayPtr: []int64{0, 2, 4}, points: []uint32{1, 3, 0, 1},
 		oneway: []byte{1, 1}, reverse: []byte{0, 0}}
+	g.landmarks = []landmark{g.buildLandmark(0, 3*meters)}
 	a := match{way: 0, seg: 0, t: .5, p: Point{.5, 0}}
 	b := match{way: 0, seg: 3, t: .5, p: Point{3.5, 0}}
 	for _, alg := range algorithms {
