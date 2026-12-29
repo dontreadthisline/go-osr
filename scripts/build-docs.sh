@@ -21,7 +21,7 @@ for name in expected:
     html = re.sub(r'href="(\./)?index\.html(?=["#])',r'href="\1book.html',html)
     (root/name).write_text(html)
     ids[name] = set(re.findall(r'\bid="([^"]+)"', html))
-    if (name != 'book.html' and '<svg' not in html) or re.search(r'(?:src|href)="https?://(?:cdn|unpkg|jsdelivr)', html):
+    if '<svg' not in html or re.search(r'(?:src|href)="https?://(?:cdn|unpkg|jsdelivr)', html):
         raise SystemExit(f"{name} 插图缺失或引用外部 CDN")
 entries = json.loads((root / 'search.json').read_text())
 indexed = set()

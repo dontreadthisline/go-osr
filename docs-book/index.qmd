@@ -8,6 +8,35 @@
 
 地图上点选的起点可能在站房里，终点可能落在医院两座楼之间。把两点各自投到最近的道路上，求得的是这两个投影之间的路线。若车站前有两条隔离的平行车道，选中另一侧车道就可能多绕一座立交。此时即使最短路求得完全正确，司机也无法从站前按图驶出。
 
+~~~{=html}
+<figure class="plate">
+<svg viewBox="0 0 450 228" role="img" aria-label="车站前两条平行的单行车道。北侧向西行驶，南侧向东行驶，只有在西端才能掉头。">
+<g fill="none" stroke-width="3" stroke-linejoin="round">
+<path d="M365 90H84a35 35 0 0 0 0 70H365" stroke="#ad542f"/>
+<path d="M226 160H397" stroke="#116550" stroke-width="5"/>
+<path d="M135 83l-11 7 11 7M125 153l11 7-11 7" stroke="#ad542f"/>
+<path d="M315 153l11 7-11 7" stroke="#116550"/>
+<path d="M94 125H364" stroke="#aaa294" stroke-width="7"/>
+<path d="M226 51V160" stroke="#697373" stroke-width="1.5" stroke-dasharray="4 4"/>
+</g>
+<g text-anchor="middle">
+<text x="226" y="26">车站</text><text x="391" y="199">医院</text>
+<text x="304" y="75">A　向西</text><text x="265" y="192">B　向东</text>
+<text x="117" y="57">掉头处</text><text x="133" y="115">隔离带</text>
+</g>
+<g stroke="#fff" stroke-width="2">
+<circle cx="226" cy="48" r="6" fill="#233e40"/>
+<circle cx="226" cy="90" r="7" fill="#ad542f"/>
+<circle cx="226" cy="160" r="7" fill="#116550"/>
+<circle cx="397" cy="160" r="7" fill="#233e40"/>
+</g>
+</svg>
+<figcaption>车站坐标离 A 更近。若车辆实际停在 B，就能沿东行车道直达医院。虚线只表示投影关系，车辆不能穿过隔离带。</figcaption>
+</figure>
+~~~
+
+设 A、B 两处投影到西端掉头处的直线段各长 200 米，连接两侧车道的弯道长 30 米，B 到医院还有 300 米。从 A 出发要行驶 $200+30+200+300=730$ 米，从 B 出发只需 300 米。相差的 430 米全部来自起点选择。假如车就停在 A，为了少走这 430 米而把起点移到 B，同样会给出无法执行的路线。
+
 go-osr 保留了两种查询。**距离库**固定两个投影，比较沿路的米数，适合研究搜索算法。**路线服务**保留多条候选道路，依次考虑匹配顺序和通行成本，输出沿途几何与路口信息。两者共用一份路网提取包，却不保证选择相同的起终道路。
 
 ## 怎样检验一条路线
