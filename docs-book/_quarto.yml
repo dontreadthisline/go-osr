@@ -1,35 +1,31 @@
+lang: zh-CN
 project:
   type: book
   output-dir: book
-  resources: [resources]
-lang: zh
+  resources: [resources, landing.html]
 book:
   title: "路网路径搜索"
-  description: "go-osr 系统设计讲义。用同一份折线与路口索引，分别求解按距离计量的最短路和按时间成本排序的出行路线。"
+  subtitle: "go-osr · 路网建模、最短路与导航服务"
+  description: "从道路、路口和转向规则推导最短路径，比较五种搜索算法，分析导航服务的实现。"
   page-navigation: true
-  sidebar:
-    title: "路网路径搜索"
-    style: floating
-    search: true
   chapters:
     - index.qmd
     - 01-contract.qmd
     - 02-columns.qmd
     - 03-state.qmd
+    - baseline.qmd
     - 04-search.qmd
     - 05-travel.qmd
     - 06-geometry.qmd
+    - architecture.qmd
     - 07-service.qmd
+    - validation.qmd
     - 08-evaluation.qmd
 format:
-  html:
-    theme: cosmo
-    css: resources/paper.css
-    toc: true
-    toc-title: 本讲目录
-    toc-depth: 2
-    number-depth: 2
+  indigo-atlas-html:
+    toc-title: "本章目录"
     code-copy: true
+    include-in-header: [back-to-landing.html, theme-override.html]
     html-math-method:
       method: katex
       url: "resources/libs/katex/"

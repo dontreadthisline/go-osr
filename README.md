@@ -133,4 +133,4 @@ printf '%s\n' "$OSR_OUT"
 
 ## 构建讲义
 
-在仓库根目录运行 `./scripts/build-docs.sh`，需要 Quarto（工作流使用 1.11.10）和 Python 3.9 或更高版本。脚本校验封面、八讲、搜索目标、插图与本地 KaTeX 资源。静态站点输出到 `docs-book/book/`。推送到 main 后由 [Pages 工作流](.github/workflows/pages.yml)构建和部署，发布产物仅含静态书。
+在仓库根目录运行 `./scripts/build-docs.sh`，需要 Quarto（工作流使用 1.11.10）和 Python 3.9 或更高版本。脚本校验封面、概述、十一章、搜索目标、插图与本地 KaTeX 资源。静态站点输出到 `docs-book/book/`。推送到 main 后由 [Pages 工作流](.github/workflows/pages.yml)构建和部署，发布产物仅含静态书。

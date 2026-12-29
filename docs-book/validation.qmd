@@ -1,0 +1,68 @@
+# 路径正确性的独立验证
+
+五种算法都算出 648.092 米，能否说明路线正确？若它们共用的邻接索引少了一条近路，五个结果仍会相同。要检验这样的错误，至少需要一次不依赖该索引的计算。
+
+## 枚举合法的道路序列
+
+回到[第四章](baseline.qmd)的四个位置。先将直达路延长到 130 米。现在即使误删了从 $S$ 直接到 $B$ 的记录，正常查询仍能沿 $A$ 走出 90 米。只有再加一条禁转，才会发现少了一种到达方式。
+
+~~~{=html}
+<figure class="plate">
+<svg viewBox="0 0 470 190" role="img" aria-label="同一目的地的三条路径，禁转使九十米的路线失效，最短可行长度上升至一百一十米">
+<g stroke-width="11" fill="none"><path d="M133 36h180" stroke="#b54a24"/><path d="M133 96h220" stroke="#10634e"/><path d="M133 156h260" stroke="#858d85"/></g>
+<g font-size="15"><text x="6" y="41">S → A → B → T</text><text x="6" y="101">S → B → T</text><text x="6" y="161">S → T</text><text x="325" y="41">90 m　禁转后排除</text><text x="365" y="101">110 m</text><text x="405" y="161">130 m</text></g>
+</svg>
+<figcaption><b>图 10.1</b>禁止从 A 经 B 转向 T 后，最短路线改从 S 直达 B，全程多走 20 米。</figcaption></figure>
+~~~
+
+下列程序直接列出可走的边。它不使用路网提取包、空间索引或堆。每次递归都把来路带到下一个路口。为使例子容易核对，图中没有环，且每对相邻节点之间只有一条边。
+
+~~~python
+from math import inf
+
+def shortest(direct, banned):
+    edges = {"S": [("A", 40), ("B", 80), ("T", direct)],
+             "A": [("B", 20)], "B": [("T", 30)]}
+
+    def walk(prev, u):
+        if u == "T":
+            return 0
+        return min((w + walk(u, v) for v, w in edges[u]
+                    if (prev, u, v) not in banned), default=inf)
+
+    return walk(None, "S")
+
+assert shortest(110, set()) == 90
+assert shortest(130, {("A", "B", "T")}) == 110
+assert shortest(130, {("A", "B", "T"), ("S", "B", "T")}) == 130
+~~~
+
+第二个断言要求保留从 $S$ 直接到达 $B$ 的前缀。第三个断言又排除了这条路线，检查禁转是否只作用于经过指定路口的路径。若数据中有两条平行道路共用端点，就要用道路及方向识别来路。含环图还要限制重复状态，不能原样递归。
+
+## 在小路网上交叉检查
+
+[独立测试](https://github.com/dontreadthisline/go-osr/blob/main/internal/routing/oracle_test.go)在三行三列共九个节点间连接水平和垂直道路。每条边各自成一条 Way。测试先从显式端点表生成允许通行的有向弧，再用 Bellman–Ford 反复松弛能接续的弧。此处的距离按到达弧保存，禁转由测试直接检查。参考实现与待测算法共用坐标和球面长度函数，但不共用搜索堆、邻接迭代器和转向判断函数。
+
+每轮随机禁用一个节点，改变部分道路的方向和通行权限，再设置若干禁转。以 1228 为随机种子，50 轮中有 2,000 对可达、1,200 对不可达。相同起终点也参加测试。设参考距离为 $d$，返回距离为 $\widehat d$，比较余量为 $\varepsilon=10^{-6}$ 米。
+
+| 返回条件 | 检查 |
+|:--|:--|
+| 参考图不通 | 搜索应报告 `ErrUnreachable` |
+| 有限距离，四种精确方法 | $d-\varepsilon\le\widehat d\le d+\varepsilon$ |
+| 有限距离，加权 A* | $d-\varepsilon\le\widehat d\le1.25d+\varepsilon$ |
+
+当 $d=0$ 时，绝对误差仍可计算，相对误差没有定义。不能把无路和零距离都记成数字零。
+
+## 还需要哪些反例
+
+格网上每条路只有两个端点，无法验证同一条道路在不同位置反复经过一个路口的情况。`TestClosedWay` 因此单独构造单行闭环，从最后一段的中点走到第一段的中点。两端属于同一 Way，中间却必须经过接缝。程序应返回两段；封闭接缝处的节点后应改报无路。
+
+这个测试还有一步主动改错。把第一段记载的长度增加 1 米，几何和其余记录保持不变。若校验器只检查端点是否相接，就会接受错误结果。第七章的逐段复算会将它拒绝。
+
+~~~sh
+go test -count=1 -v ./internal/routing \
+  -run '^Test(AgainstOracle|ClosedWay|TurnAtJoin|WayLabels|LandmarkBounds)$'
+go test -count=1 -v . -run '^Test(DistanceAPI|API)'
+~~~
+
+第一条命令检查固定端点后的搜索和几何。第二条还经过提取包读取、请求解析和响应编码。两条都能在没有全国路网的环境中运行。两组测试仍无法判断现实中的道路方向和入口标记是否完整。这需要拿具体路线回到原始地图核对。

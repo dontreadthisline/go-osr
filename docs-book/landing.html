@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>路网路径搜索 · go-osr</title>
+<meta name="description" content="从道路匹配与转向约束推导最短路径，比较五种搜索算法及时间成本路由。">
+<style>
+:root {
+  --ink: #1c2b2d; --dim: #5f7072; --faint: #9aa8a9;
+  --accent: #0e6b5c; --accent-deep: #0a5246; --signal: #c2410c;
+  --panel: #eef4f2; --border: rgba(14,107,92,.18);
+  --paper: #faf9f6;
+  --serif: "Noto Serif SC","Songti SC","STSong",Georgia,serif;
+  --kai: "Kaiti SC","STKaiti",KaiTi,"Xingkai SC",serif;
+  --sans: -apple-system,"PingFang SC","Noto Sans SC",sans-serif;
+  --mono: ui-monospace,"SF Mono",Menlo,monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body { background: var(--paper); color: var(--ink); font-family: var(--sans); line-height: 1.9; }
+.wrap { max-width: 1000px; margin: 0 auto; padding: 0 28px; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { color: var(--accent-deep); }
+
+/* ---------- nav ---------- */
+nav { position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+  background: rgba(250,249,246,.93); backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border); }
+nav .bar { max-width: 1000px; margin: 0 auto; padding: 12px 28px;
+  display: flex; align-items: baseline; gap: 18px; }
+nav .brand { font-family: var(--kai); font-size: 21px; color: var(--ink); }
+nav .brand b { color: var(--accent); font-weight: 600; }
+nav .links { margin-left: auto; display: flex; gap: 22px; font-size: 13.5px; }
+nav .links a { color: var(--dim); }
+nav .links a:hover { color: var(--accent); }
+
+/* ---------- hero ---------- */
+.screen { min-height: 100vh; display: flex; flex-direction: column;
+  justify-content: center; padding: 96px 0 56px; position: relative; }
+.hero { text-align: center; position: relative; }
+.cellfield { position: absolute; inset: 0; pointer-events: none; opacity: .55; }
+.hero .kicker { font: 500 13.5px var(--mono); color: var(--accent);
+  letter-spacing: 4px; margin-bottom: 26px; }
+.hero h1 { font-family: var(--kai); font-weight: 500; font-size: 64px;
+  line-height: 1.25; letter-spacing: 2px; }
+.hero h1 .fade { color: var(--faint); }
+.hero .sub { margin: 22px auto 0; font-size: 18.5px; color: var(--dim);
+  max-width: 640px; }
+.hero .thesis { margin: 44px auto 0; max-width: 720px;
+  font-family: var(--serif); font-size: 17.5px; line-height: 2.2;
+  border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  padding: 26px 14px; text-align: left; }
+.hero .thesis b { color: var(--accent); font-weight: 600; }
+.hero .thesis .mark { color: var(--signal); font-weight: 600; }
+.hero .cta { margin-top: 68px; display: flex; gap: 16px 40px;
+  justify-content: center; align-items: baseline; flex-wrap: wrap; }
+.cta-link { font-family: var(--serif); font-style: italic; font-size: 18px;
+  color: var(--ink); border-bottom: 1px solid transparent; padding-bottom: 2px;
+  transition: border-color .2s, color .2s; }
+.cta-link:hover { border-bottom-color: transparent; color: var(--accent-deep); }
+.cta-link .arr { font-style: normal; font-family: var(--mono);
+  font-size: 14px; margin-left: 5px; color: var(--accent); }
+
+/* ---------- 洞见屏：三列 ---------- */
+.insight { padding: 110px 0; }
+.insight h2, .chapters h2 { font-family: var(--serif); font-size: 33px;
+  font-weight: 600; text-align: center; margin-bottom: 14px; }
+.insight .lead, .chapters .lead { text-align: center; color: var(--dim);
+  font-size: 15.5px; margin-bottom: 52px; }
+.trio { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0; }
+.paradigm { padding: 36px 30px; border-top: 1px solid var(--border); }
+.paradigm + .paradigm { border-left: 1px solid var(--border); }
+.paradigm .n { font: 600 12.5px var(--mono); color: var(--signal);
+  letter-spacing: 2px; }
+.paradigm .t { font-family: var(--serif); font-size: 21.5px; font-weight: 600;
+  margin: 8px 0 6px; }
+.paradigm .s { color: var(--dim); font-size: 14px; margin-bottom: 22px; }
+.paradigm .v { display: flex; align-items: center; justify-content: center;
+  min-height: 185px; }
+@media (max-width: 900px) {
+  .trio { grid-template-columns: 1fr; }
+  .paradigm + .paradigm { border-left: none; }
+  .hero h1 { font-size: 44px; }
+}
+
+/* ---------- 章节屏 ---------- */
+.chapters { padding: 110px 0 90px; }
+.route { margin: 0 auto; width: 100%; max-width: 780px; display: block; }
+.chap-list { max-width: 720px; margin: 30px auto 0; }
+.chap { display: flex; align-items: baseline; gap: 20px;
+  padding: 15px 10px; border-bottom: 1px solid var(--border);
+  transition: background .18s, padding-left .18s; }
+.chap:hover { background: var(--panel); padding-left: 22px; }
+.chap .no { font: 600 13px var(--mono); color: var(--signal);
+  letter-spacing: 1.5px; min-width: 54px; }
+.chap .t { font-family: var(--serif); font-size: 19px; font-weight: 600; }
+.chap .d { margin-left: auto; color: var(--faint); font-size: 13px;
+  text-align: right; }
+.chap a { color: inherit; display: flex; gap: 20px; align-items: baseline;
+  width: 100%; }
+
+/* ---------- footer ---------- */
+footer { border-top: 1px solid var(--border); padding: 34px 0 46px; }
+footer .wrap { display: flex; gap: 26px; flex-wrap: wrap; font-size: 13.5px;
+  color: var(--dim); }
+footer .sp { margin-left: auto; font-family: var(--kai); color: var(--faint); }
+
+/* ---------- svg 公共 ---------- */
+.cell { stroke: var(--accent); stroke-width: 1.1; fill: none; }
+.cell.hit { fill: rgba(14,107,92,.10); }
+.node { fill: #fff; stroke: var(--accent); stroke-width: 1.5; }
+.node.hot { fill: var(--signal); stroke: var(--signal); }
+.qdisk { fill: none; stroke: var(--dim); stroke-width: 1.2;
+  stroke-dasharray: 3 3; }
+.coarse { stroke: var(--signal); stroke-width: 1.4; fill: rgba(194,65,12,.05);
+  stroke-dasharray: 5 3; }
+.flow-label { font: 500 12px var(--mono); fill: var(--dim); }
+
+/* 入场动画 */
+.rise { opacity: 0; transform: translateY(18px);
+  transition: opacity .7s ease, transform .7s ease; }
+.on .rise { opacity: 1; transform: none; }
+.on .rise.d1 { transition-delay: .12s; }
+.on .rise.d2 { transition-delay: .24s; }
+@media(max-width:620px){.chap .d,nav .links a:last-child{display:none}.chap{gap:8px}.chap .t{font-size:16px}.hero .cta{margin-top:28px}.hero .thesis{margin-top:20px}.chapters{padding:55px 20px}.screen{padding-top:78px}}
+
+.folio{display:grid;grid-template-columns:1fr 1.14fr;gap:48px;align-items:center;padding:105px 32px 56px}
+.folio h1{font:500 clamp(32px,4.3vw,58px)/1.5 var(--kai);margin:20px 0}
+.folio .tag{font:13px var(--mono);letter-spacing:.12em;color:var(--accent)}
+.folio p{text-wrap:pretty;font:18px/2 var(--serif);margin-bottom:24px}
+.folio .field{width:100%;min-width:0;margin:0}
+.folio .jump{display:flex;flex-wrap:wrap;gap:18px}
+.chapters{padding:64px 24px}.chap .d{color:var(--dim)}
+@media(max-width:840px){.folio{grid-template-columns:1fr;gap:26px;padding:85px 20px 0}.folio h1{margin:10px 0}.folio p{font-size:16px}.folio .field svg{max-height:330px}}
+.folio h1,.chap .t,nav .brand{font-family:var(--serif)}.folio h1{font-weight:650;letter-spacing:.035em}.folio figure{min-width:0}.folio figcaption{font:14px/1.8 var(--serif);color:var(--dim);margin:12px 10px}.folio svg{display:block;width:100%}.folio{gap:32px}.chap .t{font-weight:600}.chap .no{font-family:var(--mono)}@media(max-width:620px){.chap .t{font-size:15px}.folio p{margin-bottom:14px}.folio figure{max-width:460px;margin:auto}}
+</style>
+
+
+
+</head>
+<body>
+<nav><div class="bar"><a class="brand" href="../map/">地图讲义</a><div class="links"><a href="book.html">概述</a><a href="#chapters">目录</a><a href="https://github.com/dontreadthisline/go-osr">GitHub</a></div></div></nav>
+<main><section class="folio wrap"><div><div class="tag">GO-OSR　/　算法与系统设计</div>
+<h1>路网路径搜索</h1>
+<p>从车站去医院，穿过街区少走 300 米，沿干道绕行却能早到半分钟。地图该推荐哪条路线？</p>
+<p>先确定车辆能从哪里驶入、怎样换路，再比较沿路里程和通行时间。一个路口的禁转规则，就能改变最短路搜索必须记住的信息。</p>
+<div class="jump"><a class="cta-link" href="book.html">阅读概述 →</a><a class="cta-link" href="baseline.html">精确求解 →</a><a class="cta-link" href="architecture.html">系统设计 →</a></div></div>
+<figure><svg viewBox="0 0 440 215" role="img" aria-label="同一起终点间穿过支路的短路线与经过快速路的低耗时路线，示意图">
+<defs><pattern id="streets" width="58" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)"><path d="M0 40V0H58" stroke="#c9bd9c" stroke-width="2" fill="none"/></pattern></defs>
+<path d="M22 50L352 5L423 153L86 201Z" fill="url(#streets)"/>
+<g fill="none" stroke-linejoin="round">
+<path d="M50 136L107 124L99 85L212 61L220 100L390 64" stroke="#2f6b52" stroke-width="4"/>
+<path d="M50 136L65 183Q68 196 86 192L376 131Q405 124 396 91L390 64" stroke="#a63a2a" stroke-width="4"/>
+<path d="M182 9L222 207M287 7L325 198" stroke="#35567f" stroke-width="1.5" stroke-dasharray="4 5"/>
+</g>
+<g fill="#f7f2e6" stroke="#2f2a1d" stroke-width="2"><circle cx="50" cy="136" r="6"/><circle cx="390" cy="64" r="6"/></g>
+<text x="26" y="124">起</text><text x="399" y="55">终</text>
+<text x="84" y="56" fill="#234f3c">600 m · 120 s</text><text x="243" y="199" fill="#7e2b1f">900 m · 90 s</text>
+</svg><figcaption>街区道路每秒行驶 5 米，干道每秒行驶 10 米。两条路线使用假设的匀速，不计路口等待。</figcaption></figure></section>
+<section class="chapters wrap" id="chapters"><h2>目录</h2><div class="chap-list">
+<a href="01-contract.html"><div class="chap"><span class="no">01</span><span class="t">路径长度、通行时间与选择成本</span><span class="d">里程、取整与罚时</span></div></a>
+<a href="02-columns.html"><div class="chap"><span class="no">02</span><span class="t">道路几何、路口索引与空间检索</span><span class="d">从节点引用到折线</span></div></a>
+<a href="03-state.html"><div class="chap"><span class="no">03</span><span class="t">端点匹配与搜索状态</span><span class="d">最近投影与前缀支配</span></div></a>
+<a href="baseline.html"><div class="chap"><span class="no">04</span><span class="t">状态图与精确最短路</span><span class="d">递推、松弛与终止</span></div></a>
+<a href="04-search.html"><div class="chap"><span class="no">05</span><span class="t">搜索下界、双向扩展与近似误差</span><span class="d">A*、地标与会合条件</span></div></a>
+<a href="05-travel.html"><div class="chap"><span class="no">06</span><span class="t">多候选匹配与时间成本搜索</span><span class="d">接入段与楼层</span></div></a>
+<a href="06-geometry.html"><div class="chap"><span class="no">07</span><span class="t">路径重建与几何校验</span><span class="d">前驱记录与转向信息</span></div></a>
+<a href="architecture.html"><div class="chap"><span class="no">08</span><span class="t">路由服务的系统设计</span><span class="d">索引与请求状态</span></div></a>
+<a href="07-service.html"><div class="chap"><span class="no">09</span><span class="t">请求处理与资源限制</span><span class="d">并发、取消与错误诊断</span></div></a>
+<a href="validation.html"><div class="chap"><span class="no">10</span><span class="t">路径正确性的独立验证</span><span class="d">小图枚举与反例</span></div></a>
+<a href="08-evaluation.html"><div class="chap"><span class="no">11</span><span class="t">三城实验与接口回放</span><span class="d">覆盖范围与耗时分位数</span></div></a>
+</div></section></main><footer><div class="wrap"><a href="../map/">返回地图</a><span class="sp">路网路径搜索</span></div></footer></body></html>

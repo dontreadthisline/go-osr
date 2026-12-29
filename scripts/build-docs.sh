@@ -10,22 +10,31 @@ from urllib.parse import unquote
 
 root = Path('book')
 expected = {p.with_suffix('.html').name for p in Path('.').glob('*.qmd')}
-if len(expected) != 9 or {p.name for p in root.glob('*.html')} != expected:
-    raise SystemExit("页面清单与封面、八讲不符")
+expected.add('book.html')
+(root/'index.html').replace(root/'book.html')
+(root/'landing.html').replace(root/'index.html')
+if len(expected) != 13 or {p.name for p in root.glob('*.html')} != expected:
+    raise SystemExit("页面清单与封面、概述、十一章不符")
 ids = {}
 for name in expected:
     html = (root / name).read_text()
+    html = re.sub(r'href="(\./)?index\.html(?=["#])',r'href="\1book.html',html)
+    (root/name).write_text(html)
     ids[name] = set(re.findall(r'\bid="([^"]+)"', html))
-    if '<svg' not in html or re.search(r'(?:src|href)="https?://(?:cdn|unpkg|jsdelivr)', html):
+    if (name != 'book.html' and '<svg' not in html) or re.search(r'(?:src|href)="https?://(?:cdn|unpkg|jsdelivr)', html):
         raise SystemExit(f"{name} 插图缺失或引用外部 CDN")
 entries = json.loads((root / 'search.json').read_text())
 indexed = set()
 for row in entries:
+    for key in ('href','objectID'):
+        row[key] = re.sub(r'^(\./)?index\.html(?=$|#)', 'book.html', row[key])
     name, _, fragment = row['href'].partition('#')
     name = name.removeprefix('./')
     if name not in ids or (fragment and unquote(fragment) not in ids[name]):
         raise SystemExit(f"无效搜索目标 {row['href']}")
     indexed.add(name)
+(root/'search.json').write_text(json.dumps(entries,ensure_ascii=False))
+expected.remove('index.html')
 if expected != indexed:
     raise SystemExit(f"搜索缺页 {expected - indexed}")
 lib = Path('resources/libs/katex')
